@@ -1,0 +1,60 @@
+/* src/include/cpu.h - reading CPU registers and CPUID from C. */
+#ifndef PAULOS_CPU_H
+#define PAULOS_CPU_H
+
+#include <stdint.h>
+
+static inline uint16_t read_cs(void)
+{
+    uint16_t v;
+    __asm__ volatile ("mov %%cs, %0" : "=r"(v));
+    return v;
+}
+
+static inline uint16_t read_ds(void)
+{
+    uint16_t v;
+    __asm__ volatile ("mov %%ds, %0" : "=r"(v));
+    return v;
+}
+
+static inline uint16_t read_ss(void)
+{
+    uint16_t v;
+    __asm__ volatile ("mov %%ss, %0" : "=r"(v));
+    return v;
+}
+
+static inline uint32_t read_cr0(void)
+{
+    uint32_t v;
+    __asm__ volatile ("mov %%cr0, %0" : "=r"(v));
+    return v;
+}
+
+static inline uint32_t read_eflags(void)
+{
+    uint32_t v;
+    __asm__ volatile ("pushfl\n\tpopl %0" : "=r"(v));
+    return v;
+}
+
+static inline uint32_t read_esp(void)
+{
+    uint32_t v;
+    __asm__ volatile ("mov %%esp, %0" : "=r"(v));
+    return v;
+}
+
+static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b,
+                         uint32_t *c, uint32_t *d)
+{
+    __asm__ volatile ("cpuid"
+                      : "=a"(*a), "=b"(*b), "=c"(*c), "=d"(*d)
+                      : "a"(leaf), "c"(0));
+}
+
+int  cpuid_supported(void);
+void cpu_print_info(void);
+
+#endif

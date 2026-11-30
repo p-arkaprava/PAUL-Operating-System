@@ -2,8 +2,11 @@
 ;  src/boot/boot.asm  -  Paul OS entry point
 ;  GRUB loads us in 32-bit protected mode (Multiboot 1).
 ;
-;  This is the Week 1 file, only moved to src/boot/ on Day 8.
-;  Day 12 changes it (EBP = 0, exported stack symbols).
+;  Week 2 changes (vs Week 1):
+;    * stack_bottom / stack_top are exported (global) so that the panic
+;      code can check that a stack trace stays inside our stack
+;    * EBP is zeroed before calling C, so the stack trace knows where
+;      the chain of frames ends
 ; =====================================================================
 
 ; ---- Multiboot (version 1) header constants -------------------------
@@ -22,6 +25,8 @@ align 4
 ; ---- Stack: 16 KiB of uninitialised memory --------------------------
 section .bss
 align 16
+global stack_bottom
+global stack_top
 stack_bottom:
     resb 16384
 stack_top:
@@ -33,15 +38,17 @@ extern kernel_main
 
 _start:
     mov  esp, stack_top           ; 1. our own stack
+    xor  ebp, ebp                 ; 2. EBP = 0 marks "no previous frame"
+                                  ;    (the stack trace stops here)
 
-    ; 2. kernel_main(magic, mbi) - cdecl, args pushed right-to-left.
+    ; 3. kernel_main(magic, mbi) - cdecl, args pushed right-to-left.
     ;    8 bytes padding + 2 pushes keep ESP 16-byte aligned at the call.
     sub  esp, 8
     push ebx                      ; arg 2: physical address of Multiboot info
     push eax                      ; arg 1: magic 0x2BADB002
     call kernel_main
 
-    ; 3. kernel_main should never return. If it does, stop the CPU.
+    ; 4. kernel_main should never return. If it does, stop the CPU.
     cli
 .hang:
     hlt
