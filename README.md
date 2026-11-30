@@ -4,7 +4,7 @@ A small operating system built from scratch, one concept at a time, as a learnin
 
 The theory comes from *Operating System Concepts* (Silberschatz, Galvin, Gagne, 10th ed.). Every topic I read gets implemented in real code that boots on x86 hardware (emulated with QEMU), because building something is the best way to see why it matters.
 
-> **Status:** Phase 0 ✅ done · Phase 1 🚧 in progress. **Paul OS boots!** GRUB loads the kernel, which prints to the screen.
+> **Status:** Phase 0  ✅ done · Phase 1 🚧 in progress. **Paul OS boots!** GRUB loads the kernel, which prints to the screen.
 > **Goal:** first working prototype in 60 days, then keep improving it.
 > **Last updated:** 24 Nov 2026 (see the [Changelog](#6-changelog))
 
@@ -242,7 +242,7 @@ Detailed checklists are in [`docs/roadmap.md`](docs/roadmap.md).
 
 ---
 
-## 4. Building & Running
+## 4. Building &  Running
 
 Requires the i686-elf cross-compiler on your PATH plus `nasm`, the GRUB tools, `xorriso` and QEMU (see [Installation](#1-installation)). Run everything from `~/PaulOS` in Ubuntu.
 
@@ -264,7 +264,7 @@ boot.o + kernel.o + linker.ld + libgcc --i686-elf-gcc -T  ->  paulos.bin   (ELF3
 paulos.bin + grub.cfg --grub-mkrescue------------------->  paulos.iso
 ```
 
-**What you should see:**
+**What you should  see:**
 
 ```
 Hello from Paul OS!
@@ -280,7 +280,7 @@ Week 1 complete. CPU halting.
 
 ## 5. Resources
 
-- 📘 *Operating System Concepts*, 10th ed. (Silberschatz et al.): theory
+- 📘 *Operating System  Concepts*, 10th ed. (Silberschatz et al.): theory
 - 🌐 [OSDev Wiki](https://wiki.osdev.org/): practical how-to for every step
 - 📗 [xv6 book & source](https://pdos.csail.mit.edu/6.1810/): a small, readable real OS to compare against
 - 📙 [OSTEP: Operating Systems: Three Easy Pieces](https://pages.cs.wisc.edu/~remzi/OSTEP/): free and hands-on
