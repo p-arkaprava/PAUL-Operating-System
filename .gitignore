@@ -1,9 +1,6 @@
-*.o
-*.bin
-*.iso
-isodir/
-qemu.log
+# build outputs (everything generated lives in build/)
 build/
+# Week 1 leftovers, in case any are still around
 *.o
 *.bin
 *.iso
