@@ -1,32 +1,41 @@
-/* linker.ld - tells the linker WHERE each part of Paul OS goes in memory */
-ENTRY(_start) /* first instruction to run (in boot.asm) */
+/* src/boot/linker.ld - WHERE each part of Paul OS goes in memory.
+ *
+ * Week 2 adds two symbols, kernel_start and kernel_end. They take no
+ * space: they are just names for addresses. C code can read them with
+ *     extern char kernel_start[], kernel_end[];
+ * and Week 4's frame allocator will use them to avoid handing out the
+ * memory the kernel itself lives in.
+ */
+ENTRY(_start)
+
 SECTIONS
 {
-/* Load the kernel at 1 MiB. Everything below 1 MiB is BIOS data,
+    . = 1M;                       /* load at 1 MiB (physical) */
+    kernel_start = .;
 
-video memory and ROM on a PC, so 0x100000 is the first safe spot. */
-. = 1M;
-/* Code. The Multiboot header MUST come first so that it lands
-inside the first 8 KiB of the file, where GRUB looks for it. */
-.text BLOCK(4K) : ALIGN(4K)
-{
-*(.multiboot)
-*(.text*)
-}
-/* Read-only data: string literals, const tables */
-.rodata BLOCK(4K) : ALIGN(4K)
-{
-*(.rodata*)
-}
-/* Initialised read-write data: globals with an initial value */
-.data BLOCK(4K) : ALIGN(4K)
-{
-*(.data*)
-}
-/* Zero-initialised data and our stack (takes no space in the file) */
-.bss BLOCK(4K) : ALIGN(4K)
-{
-*(COMMON)
-*(.bss*)
-}
+    .text BLOCK(4K) : ALIGN(4K)
+    {
+        *(.multiboot)             /* MUST be first: GRUB scans the first 8 KiB */
+        *(.text .text.*)
+    }
+
+    .rodata BLOCK(4K) : ALIGN(4K)
+    {
+        *(.rodata .rodata.*)
+        *(.eh_frame)              /* unwind tables GCC emits; keep them inside the image */
+    }
+
+    .data BLOCK(4K) : ALIGN(4K)
+    {
+        *(.data .data.*)
+    }
+
+    .bss BLOCK(4K) : ALIGN(4K)
+    {
+        *(COMMON)
+        *(.bss .bss.*)
+    }
+
+    . = ALIGN(4K);                /* round up to a whole 4 KiB page, so the  */
+    kernel_end = .;               /* first free page starts exactly here     */
 }
