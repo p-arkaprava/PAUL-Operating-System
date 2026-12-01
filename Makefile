@@ -109,7 +109,7 @@ panic: $(KERNEL)
 #  kernel writes 0x10 on success -> 33, 0x11 on failure -> 35
 test: $(KERNEL)
 	@echo "Booting Paul OS in self-test mode (no window)..."
-	@timeout 30 $(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "test" \
+	@timeout --foreground 30 $(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "test" \
 		-display none -serial stdio \
 		-device isa-debug-exit,iobase=0xf4,iosize=0x04; \
 	status=$$?; \
