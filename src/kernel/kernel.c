@@ -1,7 +1,9 @@
-/* src/kernel/kernel.c - Paul OS kernel (Week 2, Day 12): panic + stack traces. */
+/* src/kernel/kernel.c - Paul OS kernel (Week 2, Day 13): our own GDT + CPUID. */
 #include <stdint.h>
 #include "cmdline.h"
 #include "console.h"
+#include "cpu.h"
+#include "gdt.h"
 #include "io.h"
 #include "multiboot.h"
 #include "panic.h"
@@ -11,7 +13,6 @@
 #error "Compiled with the host compiler: use the i686-elf cross-compiler"
 #endif
 
-/* A few nested calls so the panic demo shows a multi-frame stack trace. */
 static void __attribute__((noinline)) demo_level3(int x)
 {
     panic("panic demo requested (x = %d)", x);
@@ -26,23 +27,28 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
 
     console_init();
     vga_set_color(VGA_COLOR_LIGHT_CYAN, VGA_COLOR_BLACK);
-    kprintf("Paul OS - Day 12: panic, assertions, stack traces\n");
+    kprintf("Paul OS - Day 13: GDT and CPUID\n");
     vga_set_color(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
-    klog(LOG_OK, "console: VGA%s", console_has_serial() ? " + serial" : "");
 
     if (magic != MULTIBOOT_BOOTLOADER_MAGIC)
-        panic("bad Multiboot magic %#x (expected %#x)",
-              (unsigned)magic, (unsigned)MULTIBOOT_BOOTLOADER_MAGIC);
+        panic("bad Multiboot magic %#x", (unsigned)magic);
+
+    /* Segment registers BEFORE: whatever GRUB (or QEMU) left behind. */
+    klog(LOG_INFO, "before: CS=%#04x DS=%#04x SS=%#04x",
+         read_cs(), read_ds(), read_ss());
+    gdt_init();
+    klog(LOG_OK, "GDT loaded: CS=%#04x DS=%#04x SS=%#04x",
+         read_cs(), read_ds(), read_ss());
+
+    cpu_print_info();
 
     const char *cmdline = multiboot_cmdline(mbi);
-    klog(LOG_INFO, "command line: \"%s\"", cmdline);
-
+    if (cmdline_has(cmdline, "gdt"))
+        gdt_dump();
     if (cmdline_has(cmdline, "panic"))
         demo_level1(20);
-    if (cmdline_has(cmdline, "assert"))
-        kassert(magic == 0x12345678);      /* deliberately false */
 
-    klog(LOG_INFO, "boot with -append \"panic\" or \"assert\" (or make panic)");
-    klog(LOG_OK, "Day 12 complete. CPU halting.");
+    kassert(read_cs() == GDT_KERNEL_CODE_SEL);
+    klog(LOG_OK, "Day 13 complete. CPU halting.");
     halt_forever();
 }
