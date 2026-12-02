@@ -63,6 +63,21 @@ ISR_ERR   29    ; #VC VMM communication
 ISR_ERR   30    ; #SX security
 ISR_NOERR 31
 
+; ---- hardware IRQ stubs (Day 17): IRQ n arrives as vector 32 + n -------
+;  Devices never push an error code, so every IRQ stub pushes a dummy 0.
+%macro IRQ 1                      ; %1 = IRQ line 0..15
+irq%1:
+    push dword 0
+    push dword 32 + %1
+    jmp  isr_common
+%endmacro
+
+%assign i 0
+%rep 16
+IRQ i
+%assign i i+1
+%endrep
+
 ; ---- the common part --------------------------------------------------
 ;  Stack on entry (top = lowest address):
 ;     vector, err_code, eip, cs, eflags   [, esp, ss if from ring 3]
@@ -99,5 +114,13 @@ isr_stub_table:
 %assign i 0
 %rep 32
     dd isr %+ i
+%assign i i+1
+%endrep
+
+global irq_stub_table
+irq_stub_table:
+%assign i 0
+%rep 16
+    dd irq %+ i
 %assign i i+1
 %endrep

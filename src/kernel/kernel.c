@@ -6,7 +6,8 @@
  *   2. GDT            - replace GRUB's table before anything relies on it
  *   3. IDT            - from here on, a CPU exception gives a report,
  *                       not a silent reboot
- *   4. information    - Multiboot data, CPU, clock
+ *   4. PIC + IRQs     - remap IRQs to vectors 32-47, then STI
+ *   5. information    - Multiboot data, CPU, clock
  */
 #include <stdint.h>
 #include "console.h"
@@ -16,9 +17,11 @@
 #include "gdt.h"
 #include "idt.h"
 #include "io.h"
+#include "irq.h"
 #include "isr.h"
 #include "multiboot.h"
 #include "panic.h"
+#include "pic.h"
 #include "rtc.h"
 #include "selftest.h"
 #include "vga.h"
@@ -36,6 +39,27 @@ static void print_banner(void)
     vga_set_color(VGA_COLOR_DARK_GREY, VGA_COLOR_BLACK);
     kprintf("  (built %s %s)\n", __DATE__, __TIME__);
     vga_set_color(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
+}
+
+/* Day 17: the PIT is ALREADY ticking - the BIOS programmed it to about
+ * 18.2 Hz decades ago (for the MS-DOS clock) and nobody turned it off.
+ * Until Day 18 reprograms it, we just count what arrives. */
+static volatile uint32_t early_ticks;
+static void early_tick(struct regs *r)
+{
+    (void)r;
+    early_ticks++;
+}
+
+static void watch_irq0(void)
+{
+    for (int round = 1; round <= 3; round++) {
+        uint32_t target = early_ticks + 18;    /* ~1 second at 18.2 Hz */
+        while (early_ticks < target)
+            hlt();                             /* sleep until an IRQ  */
+        klog(LOG_INFO, "IRQ0 has fired %u times (~%d s)",
+             (unsigned)early_ticks, round);
+    }
 }
 
 /* A few nested calls so the panic demo shows a multi-frame stack trace. */
@@ -75,7 +99,16 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     exceptions_init();
     klog(LOG_OK, "IDT loaded: 32 exception handlers");
 
-    /* 5. What did the bootloader and the hardware give us? */
+    /* 5. Hardware interrupts: remap the PIC, install gates 32-47, and
+     * only THEN set IF. Order matters: an IRQ arriving before its gate
+     * exists would be a #NP; before the remap, it would look like a
+     * CPU exception. */
+    irq_init();
+    irq_install(IRQ_TIMER, early_tick);
+    sti();
+    klog(LOG_OK, "PIC remapped (IRQ 0-15 -> vectors 32-47), interrupts ON");
+
+    /* 6. What did the bootloader and the hardware give us? */
     multiboot_print_info(mbi);
     cpu_print_info();
 
@@ -84,7 +117,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 6. Optional modes chosen on the kernel command line. */
+    /* 7. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
@@ -98,7 +131,14 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         demo_level1(20);
     demos_run(cmdline);
 
+    watch_irq0();
+    irq_print_stats();
+
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 16: exceptions handled. CPU halting.");
-    halt_forever();
+    klog(LOG_OK, "Week 3, Day 17: interrupts flowing. Idle.");
+
+    /* The idle loop: sleep until the next interrupt, handle it, sleep
+     * again. Unlike halt_forever() this keeps interrupts ON. */
+    for (;;)
+        hlt();
 }

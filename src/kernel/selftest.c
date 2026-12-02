@@ -11,7 +11,9 @@
 #include "fault.h"
 #include "gdt.h"
 #include "idt.h"
+#include "irq.h"
 #include "isr.h"
+#include "pic.h"
 #include "io.h"
 #include "multiboot.h"
 #include "selftest.h"
@@ -145,11 +147,37 @@ static void test_exceptions(void)
     CHECK(interrupt_counts[3] == before + 1);
 }
 
+static void test_pic(void)
+{
+    struct idt_ptr p;
+    sidt(&p);
+    const struct idt_entry *t = (const struct idt_entry *)(uintptr_t)p.base;
+    int ok = 1;
+    for (unsigned i = 0; i < IRQ_COUNT; i++)
+        if (t[IRQ_BASE_VECTOR + i].type_attr != IDT_GATE_INT32 ||
+            (t[IRQ_BASE_VECTOR + i].offset_low |
+             (uint32_t)t[IRQ_BASE_VECTOR + i].offset_high << 16) != irq_stub_table[i])
+            ok = 0;
+    CHECK(ok);                                   /* gates 32-47 correct  */
+
+    uint16_t masks = pic_get_masks();
+    CHECK(!(masks & (1u << IRQ_CASCADE)));       /* cascade open         */
+    CHECK(!(masks & (1u << IRQ_TIMER)));         /* timer unmasked       */
+    CHECK(masks & (1u << IRQ_MOUSE));            /* no mouse driver yet  */
+
+    /* The timer must really be interrupting us. HLT sleeps until the
+     * next interrupt; a few of them must include IRQ0. */
+    uint32_t before = irq_count(IRQ_TIMER);
+    for (int i = 0; i < 50 && irq_count(IRQ_TIMER) < before + 2; i++)
+        hlt();
+    CHECK(irq_count(IRQ_TIMER) >= before + 2);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
     CHECK(!(read_cr0() & 0x80000000u));          /* PG: paging still off   */
-    CHECK(!(read_eflags() & 0x200u));            /* IF: interrupts off     */
+    CHECK(read_eflags() & 0x200u);               /* IF: interrupts ON now  */
 
     uint32_t esp = read_esp();                   /* we run on OUR stack    */
     CHECK(esp > (uint32_t)(uintptr_t)stack_bottom &&
@@ -174,6 +202,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_gdt();
     test_idt();
     test_exceptions();
+    test_pic();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
