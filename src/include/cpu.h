@@ -32,6 +32,14 @@ static inline uint32_t read_cr0(void)
     return v;
 }
 
+/* CR2 holds the address that caused the last PAGE FAULT (vector 14). */
+static inline uint32_t read_cr2(void)
+{
+    uint32_t v;
+    __asm__ volatile ("mov %%cr2, %0" : "=r"(v));
+    return v;
+}
+
 static inline uint32_t read_eflags(void)
 {
     uint32_t v;
@@ -54,7 +62,17 @@ static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b,
                       : "a"(leaf), "c"(0));
 }
 
+/* Time-Stamp Counter: a 64-bit count of CPU clock cycles since reset.
+ * RDTSC returns it split in EDX:EAX ("=A" means that register pair). */
+static inline uint64_t rdtsc(void)
+{
+    uint64_t v;
+    __asm__ volatile ("rdtsc" : "=A"(v));
+    return v;
+}
+
 int  cpuid_supported(void);
+int  cpu_has_tsc(void);
 void cpu_print_info(void);
 
 #endif

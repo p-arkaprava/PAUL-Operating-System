@@ -290,6 +290,13 @@ Week 1 complete. CPU halting.
 
 ## 6. Changelog
 
+### 2 Dec 2026: Week 3 — Interrupts (Days 15–21, tag `v0.0.3`)
+- **IDT + exceptions:** 256-entry IDT, 32 exception stubs, full register/stack-trace report instead of a silent reboot; handler table, error-code decoding, `int3` trap, `ksetjmp`/`klongjmp` fault catcher (recover from a fault on purpose).
+- **Hardware IRQs:** 8259 PIC remapped to vectors 32–47 with mask/EOI and spurious-IRQ detection; PIT at 100 Hz with a live uptime status line and TSC calibration.
+- **Input:** PS/2 keyboard (scancode set 1, Shift/Caps/Ctrl/Num/E0/Pause, Ctrl+Alt+Del), SPSC input queue fed by keyboard and serial RX, `kreadline`, and a kernel monitor (`paul>`).
+- **Fixes to the guide bundle** (its self-tests failed on a real boot): the divide-by-zero self-test now divides in inline asm (GCC `-O2` optimised the C division away), and unused IDT entries are not-present interrupt gates so `int 0x80` raises #NP as documented instead of #GP.
+- `make check`: 196 host checks + 57 in-kernel checks pass.
+
 ### 24 Nov 2026: Day 1 (Week 1, days 1–5 done in one sitting)
 **Environment**
 - Installed WSL2 + Ubuntu 24.04. Working clone moved to `~/PaulOS` on the Linux filesystem.

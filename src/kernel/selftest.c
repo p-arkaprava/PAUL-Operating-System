@@ -8,11 +8,20 @@
 #include "console.h"
 #include "cpu.h"
 #include "format.h"
+#include "fault.h"
 #include "gdt.h"
+#include "idt.h"
+#include "irq.h"
+#include "input.h"
+#include "irqflags.h"
+#include "isr.h"
+#include "keymap.h"
+#include "pic.h"
 #include "io.h"
 #include "multiboot.h"
 #include "selftest.h"
 #include "string.h"
+#include "timer.h"
 
 extern char kernel_start[], kernel_end[];
 extern char stack_bottom[], stack_top[];
@@ -86,11 +95,135 @@ static void test_gdt(void)
     CHECK(t[1].flags_limit == 0xCF && t[2].flags_limit == 0xCF);
 }
 
+static void test_idt(void)
+{
+    struct idt_ptr p;
+    sidt(&p);
+    CHECK(p.limit == IDT_ENTRIES * 8 - 1);
+
+    const struct idt_entry *t = (const struct idt_entry *)(uintptr_t)p.base;
+    int ok = 1;
+    for (unsigned v = 0; v < 32; v++)
+        if (t[v].selector != GDT_KERNEL_CODE_SEL ||
+            t[v].type_attr != IDT_GATE_INT32 ||
+            (t[v].offset_low | (uint32_t)t[v].offset_high << 16) != isr_stub_table[v])
+            ok = 0;
+    CHECK(ok);                                   /* gates 0-31 correct */
+    CHECK(!(t[0x80].type_attr & 0x80));          /* 0x80: not present  */
+}
+
+/* Run fn under a fault catcher; return the vector it raised (-1: none). */
+static int fault_of(void (*fn)(void), uint32_t *err)
+{
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        fn();
+        fault_disarm();
+        return -1;
+    }
+    if (err)
+        *err = fc.err_code;
+    return (int)fc.vector;
+}
+
+/* In asm, not C: "1 / z" lets GCC -O2 assume z != 0 (division by zero is
+ * undefined) and replace the divide with a branchless cmov - no #DE. */
+static void do_div0(void) { __asm__ volatile ("xor %%ecx, %%ecx\n\tdiv %%ecx" : : : "eax", "ecx", "edx"); }
+static void do_ud(void)   { __asm__ volatile ("ud2"); }
+static void do_gpf(void)  { __asm__ volatile ("mov %0, %%es" : : "r"((uint32_t)0x48)); }
+static void do_np(void)   { __asm__ volatile ("int $0x80"); }
+static void do_nothing(void) { }
+
+static void test_exceptions(void)
+{
+    uint32_t err = 0xFFFF;
+    CHECK(fault_of(do_div0, 0) == 0);
+    CHECK(fault_of(do_ud, 0) == 6);
+    CHECK(fault_of(do_gpf, &err) == 13 && err == 0x48);
+    CHECK(fault_of(do_np, &err) == 11 && err == ((0x80u << 3) | 2));
+    CHECK(fault_of(do_nothing, 0) == -1);
+    CHECK(read_ds() == GDT_KERNEL_DATA_SEL);     /* state intact after */
+
+    /* int3 is a trap: the handler returns and we carry on. */
+    uint32_t before = interrupt_counts[3];
+    __asm__ volatile ("int3");
+    CHECK(interrupt_counts[3] == before + 1);
+}
+
+static void test_pic(void)
+{
+    struct idt_ptr p;
+    sidt(&p);
+    const struct idt_entry *t = (const struct idt_entry *)(uintptr_t)p.base;
+    int ok = 1;
+    for (unsigned i = 0; i < IRQ_COUNT; i++)
+        if (t[IRQ_BASE_VECTOR + i].type_attr != IDT_GATE_INT32 ||
+            (t[IRQ_BASE_VECTOR + i].offset_low |
+             (uint32_t)t[IRQ_BASE_VECTOR + i].offset_high << 16) != irq_stub_table[i])
+            ok = 0;
+    CHECK(ok);                                   /* gates 32-47 correct  */
+
+    uint16_t masks = pic_get_masks();
+    CHECK(!(masks & (1u << IRQ_CASCADE)));       /* cascade open         */
+    CHECK(!(masks & (1u << IRQ_TIMER)));         /* timer unmasked       */
+    CHECK(masks & (1u << IRQ_MOUSE));            /* no mouse driver yet  */
+
+    /* The timer must really be interrupting us. HLT sleeps until the
+     * next interrupt; a few of them must include IRQ0. */
+    uint32_t before = irq_count(IRQ_TIMER);
+    for (int i = 0; i < 50 && irq_count(IRQ_TIMER) < before + 2; i++)
+        hlt();
+    CHECK(irq_count(IRQ_TIMER) >= before + 2);
+}
+
+static void test_timer(void)
+{
+    CHECK(timer_hz() == TIMER_HZ);
+    uint64_t t0 = timer_ticks();
+    uint64_t m0 = timer_uptime_ms();
+    timer_sleep_ms(50);
+    uint64_t t1 = timer_ticks();
+    CHECK(t1 >= t0 + 5);                         /* 50 ms = 5 ticks      */
+    CHECK(t1 <= t0 + 25);                        /* ...and not 'forever' */
+    CHECK(timer_uptime_ms() >= m0 + 50);
+}
+
+static void test_input(void)
+{
+    /* Interrupts off: a real keypress must not mix into our bytes. */
+    uint32_t flags = irq_save();
+    while (input_trygetc() >= 0)
+        ;                                        /* start empty          */
+    input_push('o');
+    input_push('k');
+    input_push(KEY_UP);
+    CHECK(input_pending() == 3);
+    CHECK(input_trygetc() == 'o' && input_trygetc() == 'k');
+    CHECK(input_trygetc() == KEY_UP && input_trygetc() == -1);
+    irq_restore(flags);
+    CHECK(irqs_enabled());                       /* restored correctly   */
+
+    /* nesting: an inner save/restore must NOT re-enable interrupts */
+    uint32_t outer = irq_save();
+    uint32_t inner = irq_save();
+    irq_restore(inner);
+    CHECK(!irqs_enabled());
+    irq_restore(outer);
+    CHECK(irqs_enabled());
+
+    /* the same decoder the IRQ handler uses, inside the kernel */
+    struct kbd_state st = { 0, 0, 0 };
+    struct key_event ev;
+    kbd_decode(&st, 0x2A, &ev);                  /* Shift down */
+    CHECK(kbd_decode(&st, 0x19, &ev) && ev.ascii == 'P');
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
     CHECK(!(read_cr0() & 0x80000000u));          /* PG: paging still off   */
-    CHECK(!(read_eflags() & 0x200u));            /* IF: interrupts off     */
+    CHECK(read_eflags() & 0x200u);               /* IF: interrupts ON now  */
 
     uint32_t esp = read_esp();                   /* we run on OUR stack    */
     CHECK(esp > (uint32_t)(uintptr_t)stack_bottom &&
@@ -113,6 +246,11 @@ int selftest_run(const struct multiboot_info *mbi)
     test_string();
     test_format();
     test_gdt();
+    test_idt();
+    test_exceptions();
+    test_pic();
+    test_timer();
+    test_input();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",

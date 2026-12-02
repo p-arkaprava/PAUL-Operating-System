@@ -44,13 +44,13 @@ Book = *Operating System Concepts*, 10th ed.
 **Goal:** the kernel handles exceptions, timer ticks and keystrokes.
 
 - [ ] GDT (flat segments: kernel code/data, later user code/data + TSS)
-- [ ] IDT with 256 entries
-- [ ] ISR stubs in assembly for exceptions 0–31 (print a message, then panic)
-- [ ] Remap the 8259 PIC (IRQs → vectors 32–47)
-- [ ] PIT timer at 100 Hz with a tick counter
-- [ ] PS/2 keyboard driver (scancode → ASCII, typed text echoes on screen)
+- [x] IDT with 256 entries
+- [x] ISR stubs in assembly for exceptions 0–31 (print a message, then panic)
+- [x] Remap the 8259 PIC (IRQs → vectors 32–47)
+- [x] PIT timer at 100 Hz with a tick counter
+- [x] PS/2 keyboard driver (scancode → ASCII, typed text echoes on screen)
 - [ ] `kernel_panic()` that dumps registers
-- [ ] Test: divide by zero triggers the handler
+- [x] Test: divide by zero triggers the handler
 
 **Read:** Ch 1.2.1 (interrupts), 1.4 (dual-mode, timer), 12.1–12.4 (I/O hardware, interrupts, drivers)
 **Ref:** OSDev "GDT Tutorial", "Interrupt Descriptor Table", "8259 PIC", "PIT", "PS/2 Keyboard"; Intel SDM Vol 3 ch. 3 & 6

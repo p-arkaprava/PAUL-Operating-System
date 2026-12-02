@@ -24,6 +24,15 @@ int cpuid_supported(void)
     return (changed & 0x00200000) != 0;
 }
 
+int cpu_has_tsc(void)
+{
+    uint32_t a, b, c, d;
+    if (!cpuid_supported())
+        return 0;
+    cpuid(1, &a, &b, &c, &d);
+    return (d >> 4) & 1;                 /* leaf 1, EDX bit 4 = TSC */
+}
+
 void cpu_print_info(void)
 {
     if (!cpuid_supported()) {

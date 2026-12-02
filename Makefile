@@ -1,5 +1,5 @@
 # =====================================================================
-#  Paul OS - Makefile (Week 2)
+#  Paul OS - Makefile (Week 3)
 #  Run `make help` to list the targets.
 #
 #  REMEMBER: every recipe line (the indented commands) starts with a real
@@ -54,7 +54,7 @@ OBJS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.o) \
             $(ASM_SRCS:$(SRC)/%.asm=$(BUILD)/%.asm.o)
 DEPS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.d)
 
-.PHONY: all iso run run-kernel run-nox gdt panic test host-test check \
+.PHONY: all iso run run-kernel run-nox gdt idt panic demo showkeys test host-test check \
         debug monitor disasm symbols size addr clean help
 
 all: $(KERNEL)
@@ -104,6 +104,17 @@ gdt: $(KERNEL)
 panic: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "panic" -serial stdio
 
+showkeys: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "showkeys" -serial stdio
+
+idt: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "idt" -serial stdio
+
+# Crash on purpose:  make demo D=div0   (see src/kernel/demos.c)
+D ?= div0
+demo: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "$(D)" -serial stdio
+
 # ---- tests ----------------------------------------------------------
 #  QEMU exit status = (value written to port 0xF4 << 1) | 1
 #  kernel writes 0x10 on success -> 33, 0x11 on failure -> 35
@@ -140,6 +151,18 @@ $(BUILD)/host/test_vga: tests/host/test_vga.c $(SRC)/drivers/vga.c $(SRC)/includ
 $(BUILD)/host/test_format: tests/host/test_format.c $(SRC)/lib/format.c $(SRC)/include/format.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -Wno-format -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_timer: tests/host/test_timer.c $(SRC)/include/timer.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_keymap: tests/host/test_keymap.c $(SRC)/drivers/keymap.c $(SRC)/include/keymap.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_ringbuf: tests/host/test_ringbuf.c $(SRC)/include/ringbuf.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
 check: host-test test
 
@@ -180,6 +203,9 @@ help:
 	@echo "make run-nox    serial only, no window (quit: Ctrl-A X)"
 	@echo "make gdt        boot and dump the GDT"
 	@echo "make panic      boot and trigger the panic demo"
+	@echo "make idt        boot and dump the IDT"
+	@echo "make demo D=x   boot a crash-on-purpose demo (div0, ...)"
+	@echo "make showkeys   boot and print every keyboard scancode"
 	@echo "make test       in-kernel self-tests, exit status checked"
 	@echo "make host-test  unit tests of kernel C code on Linux"
 	@echo "make check      host-test + test"
