@@ -25,6 +25,9 @@ void   heap_init(uintptr_t start, uintptr_t max, heap_grow_fn grow);
 
 void  *kmalloc(size_t size);   /* NULL if out of memory, or size == 0      */
 void   kfree(void *ptr);       /* kfree(NULL) does nothing                 */
+void  *kcalloc(size_t count, size_t size);   /* zeroed; NULL on overflow  */
+void  *krealloc(void *ptr, size_t size);     /* like C's realloc          */
+int    heap_check(void);       /* 0 = every block and link is consistent   */
 
 struct heap_stats {
     size_t heap_bytes;         /* from heap start to current end           */

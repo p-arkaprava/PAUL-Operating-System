@@ -105,6 +105,119 @@ int main(void)
     kfree(a);
     CHECK(PANICS(kfree(a)) == 1);                /* double free             */
     CHECK(panics == 2);
+    CHECK(heap_check() == 0);
+
+    /* ---- Day 27: coalescing ------------------------------------------ */
+    fresh_heap();
+    void *p[64];
+    for (int i = 0; i < 64; i++)
+        p[i] = kmalloc(64);
+    heap_get_stats(&st);
+    size_t before = st.heap_bytes;
+    for (int i = 0; i < 64; i += 2)              /* free every other one   */
+        kfree(p[i]);
+    heap_get_stats(&st);
+    CHECK(st.free_blocks == 32 + 1);             /* holes can't merge yet  */
+    for (int i = 1; i < 64; i += 2)
+        kfree(p[i]);                             /* now they all can       */
+    heap_get_stats(&st);
+    CHECK(st.blocks == 1 && st.free_blocks == 1);/* one big free block     */
+    CHECK(heap_check() == 0);
+    void *bigger = kmalloc(4000);
+    heap_get_stats(&st);
+    CHECK(bigger == p[0] && st.heap_bytes == before);   /* reused, no growth */
+    kfree(bigger);
+
+    /* merge with the PREVIOUS block too */
+    a = kmalloc(32); b = kmalloc(32); c = kmalloc(32);
+    kfree(a); kfree(b);                          /* b merges into a        */
+    heap_get_stats(&st);
+    CHECK(st.blocks == 3 && heap_check() == 0);  /* [a+b free][c][rest]    */
+    kfree(c);
+    heap_get_stats(&st);
+    CHECK(st.blocks == 1);
+
+    /* ---- kcalloc / krealloc ------------------------------------------ */
+    fresh_heap();
+    int *z = kcalloc(100, sizeof(int));
+    int allzero = 1;
+    for (int i = 0; i < 100; i++)
+        if (z[i]) allzero = 0;
+    CHECK(z && allzero);
+    CHECK(kcalloc((size_t)-1 / 2, 4) == NULL);   /* overflow detected      */
+
+    char *r = kmalloc(16);
+    strcpy(r, "paul os");
+    char *r2 = krealloc(r, 200);                 /* next block is free:    */
+    CHECK(r2 == r && strcmp(r2, "paul os") == 0);/* grows in place         */
+    char *blocker = kmalloc(16);                 /* right after r2         */
+    char *r3 = krealloc(r2, 1000);               /* can't grow: moves      */
+    CHECK(r3 != r2 && strcmp(r3, "paul os") == 0);
+    char *r4 = krealloc(r3, 20);                 /* shrink: stays put      */
+    CHECK(r4 == r3 && strcmp(r4, "paul os") == 0);
+    CHECK(heap_check() == 0);
+    CHECK(krealloc(r4, 0) == NULL);              /* = kfree                */
+    char *r5 = krealloc(NULL, 10);               /* = kmalloc              */
+    CHECK(r5 != NULL);
+    kfree(r5); kfree(blocker); kfree(z);
+    CHECK(heap_check() == 0);
+
+    /* ---- use after free is detected ----------------------------------- */
+    fresh_heap();
+    char *uaf = kmalloc(64);
+    kmalloc(64);                                 /* keep it from merging   */
+    kfree(uaf);
+    uaf[10] = 'X';                               /* the bug                */
+    panics = 0;
+    CHECK(PANICS(kmalloc(64)) == 1 && panics == 1);
+
+    /* ---- stress: random kmalloc/kfree/krealloc against a shadow -------- */
+    fresh_heap();
+    enum { SLOTS = 200 };
+    static char   *ptr[SLOTS];
+    static size_t  len[SLOTS];
+    memset(ptr, 0, sizeof ptr);
+    srand(12345);
+    int corrupt = 0, check_errors = 0, ooms = 0;
+    for (int step = 0; step < 20000; step++) {
+        int i = rand() % SLOTS;
+        int op = rand() % 3;
+        if (ptr[i]) {                            /* verify its pattern     */
+            for (size_t k = 0; k < len[i]; k++)
+                if ((uint8_t)ptr[i][k] != (uint8_t)(i + k)) { corrupt++; break; }
+        }
+        if (op == 0 && ptr[i]) {
+            kfree(ptr[i]);
+            ptr[i] = NULL;
+        } else if (op == 1 && ptr[i]) {
+            size_t n = 1 + rand() % 3000;
+            char *q = krealloc(ptr[i], n);
+            if (!q) { ooms++; continue; }
+            size_t keep = n < len[i] ? n : len[i];
+            for (size_t k = 0; k < keep; k++)
+                if ((uint8_t)q[k] != (uint8_t)(i + k)) { corrupt++; break; }
+            ptr[i] = q; len[i] = n;
+            for (size_t k = 0; k < n; k++) q[k] = (char)(i + k);
+        } else if (!ptr[i]) {
+            size_t n = 1 + rand() % (rand() % 4 ? 200 : 5000);
+            char *q = kmalloc(n);
+            if (!q) { ooms++; continue; }
+            if (!aligned(q) || !inside(q, n)) corrupt++;
+            ptr[i] = q; len[i] = n;
+            for (size_t k = 0; k < n; k++) q[k] = (char)(i + k);
+        }
+        if (step % 50 == 0 && heap_check() != 0)
+            check_errors++;
+    }
+    CHECK(corrupt == 0);
+    CHECK(check_errors == 0);
+    CHECK(ooms == 0);
+    for (int i = 0; i < SLOTS; i++)
+        kfree(ptr[i]);
+    heap_get_stats(&st);
+    CHECK(st.blocks == 1 && st.used_blocks == 0 && heap_check() == 0);
+    printf("  stress: 20000 random operations, heap grew to %zu KiB\n",
+           st.heap_bytes / 1024);
 
     printf("heap: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
