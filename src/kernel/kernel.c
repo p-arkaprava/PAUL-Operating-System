@@ -137,16 +137,6 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     /* 7. Physical memory: which frames of RAM are free? */
     pmm_init(mbi);
     pmm_print_stats();
-    pmm_print_map();
-    uint32_t a = pmm_alloc(), b = pmm_alloc(), c = pmm_alloc();
-    klog(LOG_INFO, "pmm_alloc x3: %#x %#x %#x", (unsigned)a, (unsigned)b, (unsigned)c);
-    pmm_free(b);
-    uint32_t d = pmm_alloc();
-    klog(LOG_INFO, "freed %#x; next pmm_alloc gives %#x (first fit)",
-         (unsigned)b, (unsigned)d);
-    pmm_free(a);
-    pmm_free(c);
-    pmm_free(d);
 
     /* 8. Virtual memory: from here on every address is translated. */
     paging_init();
@@ -157,16 +147,6 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
 
     /* 9. Kernel heap: small objects of any size. */
     kheap_init();
-    char *s1 = kmalloc(10), *s2 = kmalloc(100), *s3 = kmalloc(5000);
-    klog(LOG_INFO, "kmalloc(10)=%p kmalloc(100)=%p kmalloc(5000)=%p",
-         (void *)s1, (void *)s2, (void *)s3);
-    kfree(s2);
-    char *s4 = kmalloc(50);
-    klog(LOG_INFO, "kfree(%p); kmalloc(50) reuses the hole: %p",
-         (void *)s2, (void *)s4);
-    kfree(s1);
-    kfree(s3);
-    kfree(s4);
 
     struct rtc_time now;
     rtc_read(&now);
@@ -200,7 +180,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4, Day 27: heap with coalescing and poisoning.");
+    klog(LOG_OK, "Week 4 complete: interrupts, paging and kmalloc. Try 'meminfo'.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

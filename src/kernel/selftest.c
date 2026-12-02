@@ -10,6 +10,7 @@
 #include "format.h"
 #include "fault.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "irq.h"
 #include "input.h"
@@ -353,6 +354,42 @@ static void test_vmm(void)
     CHECK(vmm_flags((uint32_t)(uintptr_t)stack_bottom) & PG_WRITE);
 }
 
+static void test_heap(void)
+{
+    struct heap_stats st0, st;
+    heap_get_stats(&st0);
+
+    char *a = kmalloc(24), *b = kmalloc(3000), *c = kcalloc(10, 100);
+    CHECK(a && b && c);
+    CHECK(((uintptr_t)a & 15) == 0 && ((uintptr_t)b & 15) == 0);
+    CHECK((uintptr_t)a >= KHEAP_START && (uintptr_t)b < KHEAP_MAX);
+    strncpy(a, "kernel heap", 24);
+    memset(b, 0x42, 3000);
+    CHECK(strcmp(a, "kernel heap") == 0 && b[2999] == 0x42);
+    CHECK(c[0] == 0 && c[999] == 0);
+
+    /* the heap's pages really are mapped, to frames from the pmm */
+    uint32_t phys;
+    CHECK(vmm_translate((uint32_t)(uintptr_t)b, &phys) == 0);
+    CHECK(!pmm_is_free(phys & PAGE_MASK));
+
+    /* a 20 KiB block spans pages that need not be physically adjacent,
+     * yet it is one contiguous range of virtual addresses */
+    char *big = kmalloc(20000);
+    CHECK(big != 0);
+    memset(big, 0x7E, 20000);
+    CHECK(big[0] == 0x7E && big[19999] == 0x7E);
+
+    a = krealloc(a, 4000);
+    CHECK(a && strcmp(a, "kernel heap") == 0);
+    CHECK(heap_check() == 0);
+
+    kfree(a); kfree(b); kfree(c); kfree(big);
+    heap_get_stats(&st);
+    CHECK(st.used_blocks == st0.used_blocks);    /* all returned          */
+    CHECK(heap_check() == 0);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
@@ -389,6 +426,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_pmm();
     test_paging();
     test_vmm();
+    test_heap();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
