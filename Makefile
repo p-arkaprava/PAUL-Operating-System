@@ -1,5 +1,5 @@
 # =====================================================================
-#  Paul OS - Makefile (Week 3)
+#  Paul OS - Makefile (Week 4)
 #  Run `make help` to list the targets.
 #
 #  REMEMBER: every recipe line (the indented commands) starts with a real
@@ -163,6 +163,10 @@ $(BUILD)/host/test_keymap: tests/host/test_keymap.c $(SRC)/drivers/keymap.c $(SR
 $(BUILD)/host/test_ringbuf: tests/host/test_ringbuf.c $(SRC)/include/ringbuf.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_pmm: tests/host/test_pmm.c $(SRC)/mm/pmm.c $(SRC)/include/pmm.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
 
 check: host-test test
 

@@ -1,4 +1,4 @@
-/* src/kernel/kernel.c - Paul OS kernel entry point (Week 3).
+/* src/kernel/kernel.c - Paul OS kernel entry point (Week 4).
  *
  * kernel_main is a short list of "bring up X" steps; each subsystem
  * lives in its own file. Boot order matters:
@@ -8,6 +8,7 @@
  *                       not a silent reboot
  *   4. PIC + IRQs     - remap IRQs to vectors 32-47, timer, then STI
  *   5. information    - Multiboot data, CPU, clock
+ *   6. memory         - frame allocator, paging, kernel heap (Week 4)
  */
 #include <stdint.h>
 #include "console.h"
@@ -24,6 +25,7 @@
 #include "multiboot.h"
 #include "panic.h"
 #include "pic.h"
+#include "pmm.h"
 #include "rtc.h"
 #include "selftest.h"
 #include "serial.h"
@@ -35,7 +37,7 @@
 #error "Compiled with the host compiler: use the i686-elf cross-compiler"
 #endif
 
-#define PAULOS_VERSION "0.0.3-week3"
+#define PAULOS_VERSION "0.0.4-week4"
 
 static void print_banner(void)
 {
@@ -129,12 +131,25 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     multiboot_print_info(mbi);
     cpu_print_info();
 
+    /* 7. Physical memory: which frames of RAM are free? */
+    pmm_init(mbi);
+    pmm_print_stats();
+    uint32_t a = pmm_alloc(), b = pmm_alloc(), c = pmm_alloc();
+    klog(LOG_INFO, "pmm_alloc x3: %#x %#x %#x", (unsigned)a, (unsigned)b, (unsigned)c);
+    pmm_free(b);
+    uint32_t d = pmm_alloc();
+    klog(LOG_INFO, "freed %#x; next pmm_alloc gives %#x (first fit)",
+         (unsigned)b, (unsigned)d);
+    pmm_free(a);
+    pmm_free(c);
+    pmm_free(d);
+
     struct rtc_time now;
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 7. Optional modes chosen on the kernel command line. */
+    /* 8. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
@@ -159,7 +174,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3 complete: exceptions, IRQs, timer, keyboard.");
+    klog(LOG_OK, "Week 4, Day 22: frame allocator ready.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

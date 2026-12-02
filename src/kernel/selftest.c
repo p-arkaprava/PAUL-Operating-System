@@ -17,6 +17,7 @@
 #include "isr.h"
 #include "keymap.h"
 #include "pic.h"
+#include "pmm.h"
 #include "io.h"
 #include "multiboot.h"
 #include "selftest.h"
@@ -219,6 +220,24 @@ static void test_input(void)
     CHECK(kbd_decode(&st, 0x19, &ev) && ev.ascii == 'P');
 }
 
+static void test_pmm(void)
+{
+    CHECK(pmm_total_frames() > 1000);            /* QEMU: 128 MiB = 32k   */
+    CHECK(!pmm_is_free(0));                      /* frame 0 never handed  */
+    CHECK(!pmm_is_free((uint32_t)(uintptr_t)kernel_start));
+    CHECK(!pmm_is_free((uint32_t)(uintptr_t)kernel_end - 1));
+
+    uint32_t before = pmm_free_frames();
+    uint32_t a = pmm_alloc(), b = pmm_alloc();
+    CHECK(a != 0 && b != 0 && a != b);
+    CHECK((a & 0xFFF) == 0 && (b & 0xFFF) == 0); /* frame aligned         */
+    CHECK(a >= (uint32_t)(uintptr_t)kernel_end); /* not inside the kernel */
+    CHECK(!pmm_is_free(a) && pmm_free_frames() == before - 2);
+    pmm_free(a);
+    pmm_free(b);
+    CHECK(pmm_free_frames() == before && pmm_is_free(a));
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
@@ -251,6 +270,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_pic();
     test_timer();
     test_input();
+    test_pmm();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
