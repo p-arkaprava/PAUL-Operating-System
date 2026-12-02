@@ -30,6 +30,19 @@ _Static_assert(__builtin_offsetof(struct regs, eax)    == 44, "regs layout");
 _Static_assert(__builtin_offsetof(struct regs, vector) == 48, "regs layout");
 _Static_assert(__builtin_offsetof(struct regs, eip)    == 56, "regs layout");
 
+/* A C interrupt handler. It may READ and CHANGE *r: whatever it leaves
+ * there is what IRET restores (that is how a debugger skips instructions
+ * and how a scheduler will switch tasks in Phase 4). */
+typedef void (*isr_handler_t)(struct regs *r);
+
+void isr_register(uint8_t vector, isr_handler_t handler);
+
+/* Install the default exception handlers (today: #BP breakpoint). */
+void exceptions_init(void);
+
+/* Count of every interrupt/exception taken, per vector. */
+extern uint32_t interrupt_counts[256];
+
 /* Called from isr_common in isr.asm for every interrupt and exception. */
 void isr_dispatch(struct regs *r);
 

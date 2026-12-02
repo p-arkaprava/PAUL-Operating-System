@@ -28,9 +28,13 @@ void idt_set_gate(uint8_t vector, uint32_t handler, uint16_t selector,
 
 void idt_init(void)
 {
-    /* Entries we don't fill stay all-zero: P = 0, "not present". Using
-     * such a vector raises #NP (exception 11), which we DO handle - so an
-     * unexpected "int 0x80" gives a clear report instead of a reboot. */
+    /* Entries we don't fill are valid 32-bit interrupt gates with P = 0,
+     * "not present". Using such a vector raises #NP (exception 11), which
+     * we DO handle - so an unexpected "int 0x80" gives a clear report
+     * instead of a reboot. (An ALL-ZERO entry would not do: type 0 is not
+     * a valid gate type, and the CPU checks the type before P -> #GP.) */
+    for (unsigned v = 0; v < IDT_ENTRIES; v++)
+        idt_set_gate((uint8_t)v, 0, GDT_KERNEL_CODE_SEL, IDT_GATE_INT32 & 0x7F);
     for (unsigned v = 0; v < 32; v++)
         idt_set_gate((uint8_t)v, isr_stub_table[v], GDT_KERNEL_CODE_SEL,
                      IDT_GATE_INT32);

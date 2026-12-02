@@ -16,6 +16,7 @@
 #include "gdt.h"
 #include "idt.h"
 #include "io.h"
+#include "isr.h"
 #include "multiboot.h"
 #include "panic.h"
 #include "rtc.h"
@@ -71,6 +72,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
 
     /* 4. Our IDT: CPU exceptions 0-31 now reach isr.asm -> isr_dispatch. */
     idt_init();
+    exceptions_init();
     klog(LOG_OK, "IDT loaded: 32 exception handlers");
 
     /* 5. What did the bootloader and the hardware give us? */
@@ -97,6 +99,6 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     demos_run(cmdline);
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 15: IDT ready. CPU halting.");
+    klog(LOG_OK, "Week 3, Day 16: exceptions handled. CPU halting.");
     halt_forever();
 }

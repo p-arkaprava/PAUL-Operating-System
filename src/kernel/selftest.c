@@ -8,7 +8,10 @@
 #include "console.h"
 #include "cpu.h"
 #include "format.h"
+#include "fault.h"
 #include "gdt.h"
+#include "idt.h"
+#include "isr.h"
 #include "io.h"
 #include "multiboot.h"
 #include "selftest.h"
@@ -86,6 +89,62 @@ static void test_gdt(void)
     CHECK(t[1].flags_limit == 0xCF && t[2].flags_limit == 0xCF);
 }
 
+static void test_idt(void)
+{
+    struct idt_ptr p;
+    sidt(&p);
+    CHECK(p.limit == IDT_ENTRIES * 8 - 1);
+
+    const struct idt_entry *t = (const struct idt_entry *)(uintptr_t)p.base;
+    int ok = 1;
+    for (unsigned v = 0; v < 32; v++)
+        if (t[v].selector != GDT_KERNEL_CODE_SEL ||
+            t[v].type_attr != IDT_GATE_INT32 ||
+            (t[v].offset_low | (uint32_t)t[v].offset_high << 16) != isr_stub_table[v])
+            ok = 0;
+    CHECK(ok);                                   /* gates 0-31 correct */
+    CHECK(!(t[0x80].type_attr & 0x80));          /* 0x80: not present  */
+}
+
+/* Run fn under a fault catcher; return the vector it raised (-1: none). */
+static int fault_of(void (*fn)(void), uint32_t *err)
+{
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        fn();
+        fault_disarm();
+        return -1;
+    }
+    if (err)
+        *err = fc.err_code;
+    return (int)fc.vector;
+}
+
+/* In asm, not C: "1 / z" lets GCC -O2 assume z != 0 (division by zero is
+ * undefined) and replace the divide with a branchless cmov - no #DE. */
+static void do_div0(void) { __asm__ volatile ("xor %%ecx, %%ecx\n\tdiv %%ecx" : : : "eax", "ecx", "edx"); }
+static void do_ud(void)   { __asm__ volatile ("ud2"); }
+static void do_gpf(void)  { __asm__ volatile ("mov %0, %%es" : : "r"((uint32_t)0x48)); }
+static void do_np(void)   { __asm__ volatile ("int $0x80"); }
+static void do_nothing(void) { }
+
+static void test_exceptions(void)
+{
+    uint32_t err = 0xFFFF;
+    CHECK(fault_of(do_div0, 0) == 0);
+    CHECK(fault_of(do_ud, 0) == 6);
+    CHECK(fault_of(do_gpf, &err) == 13 && err == 0x48);
+    CHECK(fault_of(do_np, &err) == 11 && err == ((0x80u << 3) | 2));
+    CHECK(fault_of(do_nothing, 0) == -1);
+    CHECK(read_ds() == GDT_KERNEL_DATA_SEL);     /* state intact after */
+
+    /* int3 is a trap: the handler returns and we carry on. */
+    uint32_t before = interrupt_counts[3];
+    __asm__ volatile ("int3");
+    CHECK(interrupt_counts[3] == before + 1);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
@@ -113,6 +172,8 @@ int selftest_run(const struct multiboot_info *mbi)
     test_string();
     test_format();
     test_gdt();
+    test_idt();
+    test_exceptions();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
