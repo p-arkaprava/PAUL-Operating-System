@@ -32,6 +32,14 @@ static inline uint32_t read_cr0(void)
     return v;
 }
 
+/* CR2 holds the address that caused the last PAGE FAULT (vector 14). */
+static inline uint32_t read_cr2(void)
+{
+    uint32_t v;
+    __asm__ volatile ("mov %%cr2, %0" : "=r"(v));
+    return v;
+}
+
 static inline uint32_t read_eflags(void)
 {
     uint32_t v;

@@ -27,9 +27,9 @@ struct stack_frame {
     uint32_t            return_addr;
 };
 
-void print_stack_trace(void)
+void print_stack_trace_from(uint32_t ebp)
 {
-    struct stack_frame *frame = __builtin_frame_address(0);
+    struct stack_frame *frame = (struct stack_frame *)(uintptr_t)ebp;
 
     kprintf("Stack trace (most recent call first):\n");
     for (int depth = 0; frame != 0 && depth < 20; depth++) {
@@ -45,6 +45,11 @@ void print_stack_trace(void)
         frame = frame->next;
     }
     kprintf("Decode on your PC:  i686-elf-addr2line -f -i -e build/paulos.bin <address>\n");
+}
+
+void print_stack_trace(void)
+{
+    print_stack_trace_from((uint32_t)(uintptr_t)__builtin_frame_address(0));
 }
 
 void panic_at(const char *file, int line, const char *fmt, ...)

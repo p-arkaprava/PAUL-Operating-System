@@ -1,16 +1,20 @@
-/* src/kernel/kernel.c - Paul OS kernel entry point (Week 2).
+/* src/kernel/kernel.c - Paul OS kernel entry point (Week 3).
  *
- * kernel_main is now a short list of "bring up X" steps; each subsystem
+ * kernel_main is a short list of "bring up X" steps; each subsystem
  * lives in its own file. Boot order matters:
  *   1. console first  - so everything after it can report problems
  *   2. GDT            - replace GRUB's table before anything relies on it
- *   3. information    - Multiboot data, CPU, clock
+ *   3. IDT            - from here on, a CPU exception gives a report,
+ *                       not a silent reboot
+ *   4. information    - Multiboot data, CPU, clock
  */
 #include <stdint.h>
 #include "console.h"
 #include "cmdline.h"
 #include "cpu.h"
+#include "demos.h"
 #include "gdt.h"
+#include "idt.h"
 #include "io.h"
 #include "multiboot.h"
 #include "panic.h"
@@ -22,7 +26,7 @@
 #error "Compiled with the host compiler: use the i686-elf cross-compiler"
 #endif
 
-#define PAULOS_VERSION "0.0.2-week2"
+#define PAULOS_VERSION "0.0.3-week3"
 
 static void print_banner(void)
 {
@@ -65,7 +69,11 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     klog(LOG_OK, "GDT loaded: CS=%#04x DS=%#04x SS=%#04x",
          read_cs(), read_ds(), read_ss());
 
-    /* 4. What did the bootloader and the hardware give us? */
+    /* 4. Our IDT: CPU exceptions 0-31 now reach isr.asm -> isr_dispatch. */
+    idt_init();
+    klog(LOG_OK, "IDT loaded: 32 exception handlers");
+
+    /* 5. What did the bootloader and the hardware give us? */
     multiboot_print_info(mbi);
     cpu_print_info();
 
@@ -74,18 +82,21 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 5. Optional modes chosen on the kernel command line. */
+    /* 6. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
+    if (cmdline_has(cmdline, "idt"))
+        idt_dump(0, 34);
     if (cmdline_has(cmdline, "test")) {
         int failures = selftest_run(mbi);
         qemu_exit(failures ? 0x11 : 0x10);   /* QEMU exit status 35 / 33 */
     }
     if (cmdline_has(cmdline, "panic"))
         demo_level1(20);
+    demos_run(cmdline);
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 2 complete. CPU halting.");
+    klog(LOG_OK, "Week 3, Day 15: IDT ready. CPU halting.");
     halt_forever();
 }
