@@ -12,6 +12,7 @@
 #include "fault.h"
 #include "isr.h"
 #include "string.h"
+#include "heap.h"
 #include "pmm.h"
 #include "vmm.h"
 
@@ -92,6 +93,31 @@ static void demo_alias(void)
     pmm_free(frame);
 }
 
+/* Day 26/27: free 64 small blocks, then ask for one big one. Can the
+ * heap reuse the freed space, or must it grow? */
+static void demo_frag(void)
+{
+    void *p[64];
+    struct heap_stats st;
+
+    for (int i = 0; i < 64; i++)
+        p[i] = kmalloc(64);
+    heap_get_stats(&st);
+    size_t before = st.heap_bytes;
+    for (int i = 0; i < 64; i++)
+        kfree(p[i]);
+    heap_get_stats(&st);
+    kprintf("after 64 x kmalloc(64) + kfree: %u free blocks, largest %u bytes\n",
+            st.free_blocks, (unsigned)st.largest_free);
+
+    void *big = kmalloc(4000);
+    heap_get_stats(&st);
+    kprintf("kmalloc(4000) = %p; heap grew from %u to %u bytes%s\n", big,
+            (unsigned)before, (unsigned)st.heap_bytes,
+            st.heap_bytes > before ? "  <- FRAGMENTATION" : "  (reused)");
+    kfree(big);
+}
+
 /* A trap that RETURNS: the kernel keeps running afterwards. */
 static void demo_int3(void)
 {
@@ -141,6 +167,7 @@ static const struct {
     { "null",  demo_null,  "NULL pointer read -> #PF at address 0x4" },
     { "wprotect", demo_wprotect, "write to kernel code -> #PF (protection)" },
     { "alias", demo_alias, "map one frame at two addresses (no crash)" },
+    { "frag",  demo_frag,  "heap fragmentation test (no crash)" },
     { "int3",  demo_int3,  "breakpoint trap -> #BP (vector 3), then continue" },
     { "catch", demo_catch, "cause 7 faults, recover from each one" },
 };

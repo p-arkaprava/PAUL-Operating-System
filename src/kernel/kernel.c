@@ -16,6 +16,7 @@
 #include "cpu.h"
 #include "demos.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "io.h"
 #include "irq.h"
@@ -154,12 +155,25 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     vmm_protect_kernel();
     klog(LOG_OK, "kernel code read-only, page 0 unmapped (NULL guard)");
 
+    /* 9. Kernel heap: small objects of any size. */
+    kheap_init();
+    char *s1 = kmalloc(10), *s2 = kmalloc(100), *s3 = kmalloc(5000);
+    klog(LOG_INFO, "kmalloc(10)=%p kmalloc(100)=%p kmalloc(5000)=%p",
+         (void *)s1, (void *)s2, (void *)s3);
+    kfree(s2);
+    char *s4 = kmalloc(50);
+    klog(LOG_INFO, "kfree(%p); kmalloc(50) reuses the hole: %p",
+         (void *)s2, (void *)s4);
+    kfree(s1);
+    kfree(s3);
+    kfree(s4);
+
     struct rtc_time now;
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 9. Optional modes chosen on the kernel command line. */
+    /* 10. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
@@ -186,7 +200,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4, Day 25: virtual memory manager ready.");
+    klog(LOG_OK, "Week 4, Day 26: kmalloc works.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

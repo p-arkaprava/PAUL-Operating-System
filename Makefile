@@ -175,6 +175,10 @@ $(BUILD)/host/test_paging: tests/host/test_paging.c $(SRC)/include/paging.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_heap: tests/host/test_heap.c $(SRC)/mm/heap.c $(SRC)/include/heap.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

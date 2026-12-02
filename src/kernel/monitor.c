@@ -10,6 +10,7 @@
 #include "console.h"
 #include "demos.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "input.h"
 #include "irq.h"
@@ -107,6 +108,12 @@ static void cmd_info(const char *args)
     cpu_print_info();
 }
 
+static void cmd_heap(const char *args)
+{
+    (void)args;
+    heap_dump();
+}
+
 static void cmd_reboot(const char *args)
 {
     (void)args;
@@ -125,6 +132,7 @@ static const struct command commands[] = {
     { "tables", "dump a CPU table: tables gdt|idt",      cmd_tables },
     { "crash",  "run a demo: crash div0 | ud | catch...", cmd_crash  },
     { "showkeys", "print raw scancodes: showkeys [off]", cmd_showkeys },
+    { "heap",   "list kernel heap blocks",               cmd_heap   },
     { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
 #define NCOMMANDS (sizeof commands / sizeof commands[0])
