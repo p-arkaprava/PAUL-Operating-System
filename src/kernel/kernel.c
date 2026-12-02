@@ -134,6 +134,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     /* 7. Physical memory: which frames of RAM are free? */
     pmm_init(mbi);
     pmm_print_stats();
+    pmm_print_map();
     uint32_t a = pmm_alloc(), b = pmm_alloc(), c = pmm_alloc();
     klog(LOG_INFO, "pmm_alloc x3: %#x %#x %#x", (unsigned)a, (unsigned)b, (unsigned)c);
     pmm_free(b);
@@ -174,7 +175,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4, Day 22: frame allocator ready.");
+    klog(LOG_OK, "Week 4, Day 23: frame allocator ready.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

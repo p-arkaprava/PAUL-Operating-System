@@ -94,6 +94,36 @@ int main(void)
         got++;
     CHECK(got == 16 && pmm_free_frames() == 0);
 
+    /* contiguous runs (Day 23) */
+    pmm_reset();
+    pmm_add_region(0x100000, 0x20000);       /* 32 frames: 0x100000-0x11F000 */
+    uint32_t x[8];
+    for (int i = 0; i < 8; i++)
+        x[i] = pmm_alloc();                  /* 0x100000 .. 0x107000         */
+    pmm_free(x[1]);                          /* holes of 1, 2 and 3 frames   */
+    pmm_free(x[3]); pmm_free(x[4]);
+    pmm_free(x[6]); pmm_free(x[7]);          /* x[6], x[7] + rest: big run   */
+    CHECK(pmm_alloc_contig(1) == x[1]);      /* first fit: the 1-hole        */
+    CHECK(pmm_alloc_contig(2) == x[3]);      /* exactly fits the 2-hole      */
+    uint32_t big = pmm_alloc_contig(5);
+    CHECK(big == x[6]);                      /* 6,7 then 8,9,10              */
+    CHECK(!pmm_is_free(big) && !pmm_is_free(big + 4 * 4096));
+    CHECK(pmm_is_free(big + 5 * 4096));
+    CHECK(pmm_alloc_contig(100) == 0);       /* bigger than all RAM          */
+    CHECK(pmm_alloc_contig(0) == 0);
+    uint32_t before = pmm_free_frames();
+    pmm_free_contig(big, 5);
+    CHECK(pmm_free_frames() == before + 5 && pmm_is_free(big));
+
+    /* the speed-up hint must not change first-fit results */
+    pmm_reset();
+    pmm_add_region(0x200000, 0x100000);      /* 256 frames */
+    for (int i = 0; i < 100; i++)
+        pmm_alloc();                         /* hint moves up */
+    pmm_free(0x200000 + 5 * 4096);           /* a hole far below the hint */
+    CHECK(pmm_alloc() == 0x200000 + 5 * 4096);
+    CHECK(pmm_alloc() == 0x200000 + 100 * 4096);
+
     printf("pmm: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

@@ -29,6 +29,13 @@ static uint32_t bitmap[WORDS];
 static uint32_t total_frames;      /* usable RAM frames                 */
 static uint32_t free_frames;
 
+/* Day 23 speed-ups. Both keep the result IDENTICAL to a full first-fit
+ * scan; they only skip words that cannot contain a free frame:
+ *   first_free_word - no free frame exists in any word below this one
+ *   end_word        - no RAM was ever added at or above this word      */
+static uint32_t first_free_word;
+static uint32_t end_word;
+
 static inline void set_used(uint32_t f) { bitmap[f / 32] |=  (1u << (f % 32)); }
 static inline void set_free(uint32_t f) { bitmap[f / 32] &= ~(1u << (f % 32)); }
 static inline int  is_used(uint32_t f)  { return (bitmap[f / 32] >> (f % 32)) & 1; }
@@ -38,6 +45,7 @@ void pmm_reset(void)
     for (uint32_t i = 0; i < WORDS; i++)
         bitmap[i] = 0xFFFFFFFFu;     /* "used" until proven to be RAM */
     total_frames = free_frames = 0;
+    first_free_word = end_word = 0;
 }
 
 void pmm_add_region(uint64_t base, uint64_t len)
@@ -46,12 +54,18 @@ void pmm_add_region(uint64_t base, uint64_t len)
     uint64_t end   = (base + len) / FRAME_SIZE;               /* round down */
     if (end > PMM_MAX_FRAMES)
         end = PMM_MAX_FRAMES;        /* RAM above 4 GiB: we can't reach it */
+    if (start >= end)
+        return;
     for (uint64_t f = start; f < end; f++)
         if (is_used((uint32_t)f)) {
             set_free((uint32_t)f);
             total_frames++;
             free_frames++;
         }
+    if ((uint32_t)(start / 32) < first_free_word)
+        first_free_word = (uint32_t)(start / 32);
+    if ((uint32_t)((end + 31) / 32) > end_word)
+        end_word = (uint32_t)((end + 31) / 32);
 }
 
 void pmm_reserve_region(uint64_t base, uint64_t len)
@@ -68,12 +82,15 @@ void pmm_reserve_region(uint64_t base, uint64_t len)
 }
 
 /* First fit: the lowest free frame. Whole words of 0xFFFFFFFF (32 used
- * frames) are skipped with one comparison. */
+ * frames) are skipped with one comparison, and the scan starts at the
+ * first word that can have a free bit. */
 uint32_t pmm_alloc(void)
 {
-    for (uint32_t w = 0; w < WORDS; w++) {
-        if (bitmap[w] == 0xFFFFFFFFu)
+    for (uint32_t w = first_free_word; w < end_word; w++) {
+        if (bitmap[w] == 0xFFFFFFFFu) {
+            first_free_word = w + 1;   /* everything below w+1 is full */
             continue;
+        }
         uint32_t bit = (uint32_t)__builtin_ctz(~bitmap[w]);  /* lowest 0 bit */
         uint32_t f = w * 32 + bit;
         set_used(f);
@@ -93,6 +110,38 @@ void pmm_free(uint32_t phys)
               (unsigned)phys);
     set_free(f);
     free_frames++;
+    if (f / 32 < first_free_word)
+        first_free_word = f / 32;
+}
+
+/* COUNT physically consecutive frames - needed by hardware that does DMA
+ * (it sees physical memory, not our pages) and handy for big buffers.
+ * Plain first fit over bits; slower than pmm_alloc, used rarely. */
+uint32_t pmm_alloc_contig(uint32_t count)
+{
+    if (count == 0)
+        return 0;
+    uint32_t run = 0;
+    for (uint32_t f = first_free_word * 32; f < end_word * 32; f++) {
+        if (is_used(f)) {
+            run = 0;
+            continue;
+        }
+        if (++run == count) {
+            uint32_t first = f + 1 - count;
+            for (uint32_t i = first; i <= f; i++)
+                set_used(i);
+            free_frames -= count;
+            return first * FRAME_SIZE;
+        }
+    }
+    return 0;
+}
+
+void pmm_free_contig(uint32_t phys, uint32_t count)
+{
+    for (uint32_t i = 0; i < count; i++)
+        pmm_free(phys + i * FRAME_SIZE);
 }
 
 int pmm_is_free(uint32_t phys)
@@ -134,6 +183,27 @@ void pmm_init(const struct multiboot_info *mbi)
     if (mbi->flags & MBI_FLAG_CMDLINE)
         pmm_reserve_region(mbi->cmdline, 4096);  /* string: length unknown */
                                                  /* cheaply; 1 page is plenty */
+}
+
+/* A picture of RAM: each character is a slice of physical memory.
+ *   '.' all free   '#' all used   'o' partly used */
+void pmm_print_map(void)
+{
+    uint32_t frames = end_word * 32;
+    if (frames == 0)
+        return;
+    uint32_t per_char = (frames + 127) / 128;
+    kprintf("physical memory map, 1 char = %u KiB:\n", (unsigned)(per_char * 4));
+    for (uint32_t row = 0; row < 2; row++) {
+        kprintf("  %08x ", (unsigned)(row * 64 * per_char * FRAME_SIZE));
+        for (uint32_t col = 0; col < 64; col++) {
+            uint32_t first = (row * 64 + col) * per_char, used = 0, n = 0;
+            for (uint32_t f = first; f < first + per_char && f < frames; f++, n++)
+                used += (uint32_t)is_used(f);
+            kputc(n == 0 ? ' ' : used == 0 ? '.' : used == n ? '#' : 'o');
+        }
+        kputc('\n');
+    }
 }
 
 void pmm_print_stats(void)

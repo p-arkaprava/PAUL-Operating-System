@@ -236,6 +236,15 @@ static void test_pmm(void)
     pmm_free(a);
     pmm_free(b);
     CHECK(pmm_free_frames() == before && pmm_is_free(a));
+
+    uint32_t run = pmm_alloc_contig(16);        /* 64 KiB in one piece   */
+    CHECK(run != 0 && (run & 0xFFF) == 0);
+    int all_used = 1;
+    for (uint32_t i = 0; i < 16; i++)
+        if (pmm_is_free(run + i * FRAME_SIZE)) all_used = 0;
+    CHECK(all_used);
+    pmm_free_contig(run, 16);
+    CHECK(pmm_free_frames() == before);
 }
 
 static void test_cpu_state(void)
