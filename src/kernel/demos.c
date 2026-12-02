@@ -48,6 +48,15 @@ static void demo_np(void)
     __asm__ volatile ("int $0x80");
 }
 
+/* Day 24: with paging on, 0xA0000000 is not mapped (only 0-16 MiB is). */
+static void demo_pf(void)
+{
+    volatile uint32_t *p = (volatile uint32_t *)0xA0000000u;
+    klog(LOG_WARN, "demo: reading unmapped address %p...", (void *)p);
+    uint32_t v = *p;
+    kprintf("not reached (%u)\n", (unsigned)v);
+}
+
 /* A trap that RETURNS: the kernel keeps running afterwards. */
 static void demo_int3(void)
 {
@@ -78,7 +87,8 @@ static void demo_catch(void)
     try_one("ud", demo_ud);
     try_one("gpf", demo_gpf);
     try_one("np", demo_np);
-    klog(LOG_OK, "demo: survived four exceptions");
+    try_one("pf", demo_pf);
+    klog(LOG_OK, "demo: survived five exceptions");
 }
 
 static const struct {
@@ -90,8 +100,9 @@ static const struct {
     { "ud",    demo_ud,    "invalid opcode (ud2) -> #UD (vector 6)" },
     { "gpf",   demo_gpf,   "bad segment selector -> #GP (vector 13)" },
     { "np",    demo_np,    "int 0x80 with no gate -> #NP (vector 11)" },
+    { "pf",    demo_pf,    "read an unmapped address -> #PF (vector 14)" },
     { "int3",  demo_int3,  "breakpoint trap -> #BP (vector 3), then continue" },
-    { "catch", demo_catch, "cause 4 faults, recover from each one" },
+    { "catch", demo_catch, "cause 5 faults, recover from each one" },
 };
 
 void demos_run(const char *cmdline)

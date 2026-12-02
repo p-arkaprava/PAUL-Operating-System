@@ -16,6 +16,7 @@
 #include "irqflags.h"
 #include "isr.h"
 #include "keymap.h"
+#include "paging.h"
 #include "pic.h"
 #include "pmm.h"
 #include "io.h"
@@ -247,10 +248,43 @@ static void test_pmm(void)
     CHECK(pmm_free_frames() == before);
 }
 
+static void do_pf(void) { volatile uint32_t x = *(volatile uint32_t *)0xA0000000u; (void)x; }
+
+static void test_paging(void)
+{
+    CHECK(paging_enabled());
+
+    /* The recursive window: the directory, seen through itself. */
+    uint32_t *pd = pd_view();
+    CHECK((pd[RECURSIVE_SLOT] & PAGE_MASK) == read_cr3());
+    CHECK(pd[0] & PG_PRESENT);                   /* identity map present */
+    CHECK(!(pd[PD_INDEX(0xA0000000u)] & PG_PRESENT));
+
+    /* PTE for the VGA buffer: identity, writable */
+    uint32_t *pte = (uint32_t *)pte_vaddr(0xB8000);
+    CHECK((*pte & PAGE_MASK) == 0xB8000 && (*pte & PG_WRITE));
+
+    /* After we wrote to the screen, the CPU set Dirty + Accessed. */
+    CHECK((*pte & (PG_ACCESSED | PG_DIRTY)) == (PG_ACCESSED | PG_DIRTY));
+
+    /* An unmapped read: #PF, CR2 = the address, error code 0 =
+     * "not present, read, kernel mode". */
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        do_pf();
+        fault_disarm();
+        CHECK(0 && "no page fault");
+    } else {
+        CHECK(fc.vector == 14 && fc.cr2 == 0xA0000000u && fc.err_code == 0);
+    }
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
-    CHECK(!(read_cr0() & 0x80000000u));          /* PG: paging still off   */
+    CHECK(read_cr0() & 0x80000000u);             /* PG: paging ON          */
+    CHECK(read_cr0() & 0x00010000u);             /* WP: kernel obeys R/O   */
     CHECK(read_eflags() & 0x200u);               /* IF: interrupts ON now  */
 
     uint32_t esp = read_esp();                   /* we run on OUR stack    */
@@ -280,6 +314,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_timer();
     test_input();
     test_pmm();
+    test_paging();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",

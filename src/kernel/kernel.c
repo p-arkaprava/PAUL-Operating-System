@@ -23,6 +23,7 @@
 #include "keyboard.h"
 #include "monitor.h"
 #include "multiboot.h"
+#include "paging.h"
 #include "panic.h"
 #include "pic.h"
 #include "pmm.h"
@@ -145,17 +146,24 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     pmm_free(c);
     pmm_free(d);
 
+    /* 8. Virtual memory: from here on every address is translated. */
+    paging_init();
+    klog(LOG_OK, "paging ON: CR0=%#x CR3=%#x, first %u MiB identity-mapped",
+         (unsigned)read_cr0(), (unsigned)read_cr3(), IDENTITY_MAP_MB);
+
     struct rtc_time now;
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 8. Optional modes chosen on the kernel command line. */
+    /* 9. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
     if (cmdline_has(cmdline, "idt"))
         idt_dump(0, 48);
+    if (cmdline_has(cmdline, "paging"))
+        paging_dump();
     if (cmdline_has(cmdline, "test")) {
         int failures = selftest_run(mbi);
         qemu_exit(failures ? 0x11 : 0x10);   /* QEMU exit status 35 / 33 */
@@ -175,7 +183,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4, Day 23: frame allocator ready.");
+    klog(LOG_OK, "Week 4, Day 24: paging is on.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */
