@@ -5,6 +5,10 @@
  *   - the blinking HARDWARE CURSOR follows the text (CRTC registers)
  *   - control characters: \n newline, \r carriage return,
  *     \t tab (to the next multiple of 8), \b backspace
+ * New in Week 3 (Day 18):
+ *   - an optional STATUS LINE: row 0 is excluded from scrolling and
+ *     written directly (from the timer interrupt) without moving the
+ *     text cursor
  *
  * Screen memory: 80x25 cells of 16 bits each, starting at physical 0xB8000.
  *     bits 0-7   : character (code page 437)
@@ -33,6 +37,7 @@ extern uint16_t host_vga_buffer[VGA_WIDTH * VGA_HEIGHT];
 static size_t  cur_row;
 static size_t  cur_col;
 static uint8_t cur_attr;
+static size_t  top_row;          /* first row that scrolls: 0, or 1 with a status line */
 
 static inline uint8_t make_attr(uint8_t fg, uint8_t bg)
 {
@@ -70,7 +75,7 @@ static void scroll_up(void)
     /* Move rows 1..24 up to rows 0..23. A plain loop (not memmove)
      * because VGA_MEMORY is volatile: every access must really happen,
      * and memmove's prototype would force us to cast volatile away. */
-    for (size_t i = 0; i < (VGA_HEIGHT - 1) * VGA_WIDTH; i++)
+    for (size_t i = top_row * VGA_WIDTH; i < (VGA_HEIGHT - 1) * VGA_WIDTH; i++)
         VGA_MEMORY[i] = VGA_MEMORY[i + VGA_WIDTH];
 
     /* Blank the new bottom row in the current colour. */
@@ -90,9 +95,9 @@ static void newline(void)
 /* ---- public API ----------------------------------------------------- */
 void vga_clear(void)
 {
-    for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+    for (size_t i = top_row * VGA_WIDTH; i < VGA_WIDTH * VGA_HEIGHT; i++)
         VGA_MEMORY[i] = make_cell(' ', cur_attr);
-    cur_row = 0;
+    cur_row = top_row;
     cur_col = 0;
     cursor_update();
 }
@@ -140,7 +145,7 @@ void vga_putc(char c)
         /* Step back (into the previous line if needed) and erase. */
         if (cur_col > 0) {
             cur_col--;
-        } else if (cur_row > 0) {
+        } else if (cur_row > top_row) {
             cur_row--;
             cur_col = VGA_WIDTH - 1;
         }
@@ -174,6 +179,34 @@ void vga_get_cursor(size_t *col, size_t *row)
 {
     if (col) *col = cur_col;
     if (row) *row = cur_row;
+}
+
+/* ---- status line (Day 18) ------------------------------------------- */
+void vga_reserve_status_line(void)
+{
+    if (top_row == 1)
+        return;
+    top_row = 1;
+    if (cur_row == 0)            /* text was on row 0: move it out of the way */
+        newline();
+    for (size_t x = 0; x < VGA_WIDTH; x++)
+        VGA_MEMORY[x] = make_cell(' ', make_attr(VGA_COLOR_BLACK, VGA_COLOR_LIGHT_GREY));
+    cursor_update();
+}
+
+/* Write straight into a cell. Touches neither the cursor nor cur_attr, so
+ * it is safe to call from an interrupt handler while the main code is in
+ * the middle of printing. */
+void vga_put_at(size_t col, size_t row, char c, uint8_t attr)
+{
+    if (col < VGA_WIDTH && row < VGA_HEIGHT)
+        VGA_MEMORY[row * VGA_WIDTH + col] = make_cell((unsigned char)c, attr);
+}
+
+void vga_write_at(size_t col, size_t row, const char *s, uint8_t attr)
+{
+    while (*s && col < VGA_WIDTH)
+        vga_put_at(col++, row, *s++, attr);
 }
 
 uint16_t vga_read_cell(size_t col, size_t row)

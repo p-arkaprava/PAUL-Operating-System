@@ -62,7 +62,17 @@ static inline void cpuid(uint32_t leaf, uint32_t *a, uint32_t *b,
                       : "a"(leaf), "c"(0));
 }
 
+/* Time-Stamp Counter: a 64-bit count of CPU clock cycles since reset.
+ * RDTSC returns it split in EDX:EAX ("=A" means that register pair). */
+static inline uint64_t rdtsc(void)
+{
+    uint64_t v;
+    __asm__ volatile ("rdtsc" : "=A"(v));
+    return v;
+}
+
 int  cpuid_supported(void);
+int  cpu_has_tsc(void);
 void cpu_print_info(void);
 
 #endif

@@ -38,4 +38,14 @@ void     vga_set_cursor(size_t col, size_t row);
 void     vga_get_cursor(size_t *col, size_t *row);
 uint16_t vga_read_cell(size_t col, size_t row);/* char | attr<<8 (for tests)  */
 
+/* Status line (Day 18): row 0 stops scrolling; write it with vga_*_at. */
+void     vga_reserve_status_line(void);
+void     vga_put_at(size_t col, size_t row, char c, uint8_t attr);
+void     vga_write_at(size_t col, size_t row, const char *s, uint8_t attr);
+
+static inline uint8_t vga_attr(uint8_t fg, uint8_t bg)
+{
+    return (uint8_t)(fg | bg << 4);
+}
+
 #endif

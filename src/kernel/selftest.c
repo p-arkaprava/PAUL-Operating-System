@@ -18,6 +18,7 @@
 #include "multiboot.h"
 #include "selftest.h"
 #include "string.h"
+#include "timer.h"
 
 extern char kernel_start[], kernel_end[];
 extern char stack_bottom[], stack_top[];
@@ -173,6 +174,18 @@ static void test_pic(void)
     CHECK(irq_count(IRQ_TIMER) >= before + 2);
 }
 
+static void test_timer(void)
+{
+    CHECK(timer_hz() == TIMER_HZ);
+    uint64_t t0 = timer_ticks();
+    uint64_t m0 = timer_uptime_ms();
+    timer_sleep_ms(50);
+    uint64_t t1 = timer_ticks();
+    CHECK(t1 >= t0 + 5);                         /* 50 ms = 5 ticks      */
+    CHECK(t1 <= t0 + 8);                         /* ...and not 'forever' */
+    CHECK(timer_uptime_ms() >= m0 + 50);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
@@ -203,6 +216,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_idt();
     test_exceptions();
     test_pic();
+    test_timer();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",

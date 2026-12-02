@@ -6,7 +6,7 @@
  *   2. GDT            - replace GRUB's table before anything relies on it
  *   3. IDT            - from here on, a CPU exception gives a report,
  *                       not a silent reboot
- *   4. PIC + IRQs     - remap IRQs to vectors 32-47, then STI
+ *   4. PIC + IRQs     - remap IRQs to vectors 32-47, timer, then STI
  *   5. information    - Multiboot data, CPU, clock
  */
 #include <stdint.h>
@@ -24,6 +24,8 @@
 #include "pic.h"
 #include "rtc.h"
 #include "selftest.h"
+#include "format.h"
+#include "timer.h"
 #include "vga.h"
 
 #if defined(__linux__)
@@ -41,25 +43,31 @@ static void print_banner(void)
     vga_set_color(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
 }
 
-/* Day 17: the PIT is ALREADY ticking - the BIOS programmed it to about
- * 18.2 Hz decades ago (for the MS-DOS clock) and nobody turned it off.
- * Until Day 18 reprograms it, we just count what arrives. */
-static volatile uint32_t early_ticks;
-static void early_tick(struct regs *r)
+/* Runs on every timer tick, inside the IRQ0 handler: redraw the
+ * status line 10 times a second. It writes cells directly (vga_write_at)
+ * so it never disturbs the text cursor of the code it interrupted. */
+static void status_line_tick(uint64_t ticks)
 {
-    (void)r;
-    early_ticks++;
+    uint32_t hz = timer_hz();
+    if (ticks % (hz / 10 ? hz / 10 : 1) != 0)
+        return;
+
+    uint64_t ms = ticks * 1000 / hz;
+    unsigned secs = (unsigned)(ms / 1000);
+    char buf[48];
+    ksnprintf(buf, sizeof buf, " up %02u:%02u:%02u.%u  ticks %-8llu",
+              secs / 3600, secs / 60 % 60, secs % 60,
+              (unsigned)(ms % 1000 / 100), (unsigned long long)ticks);
+    vga_write_at(VGA_WIDTH - 36, 0, buf,
+                 vga_attr(VGA_COLOR_BLACK, VGA_COLOR_LIGHT_GREY));
 }
 
-static void watch_irq0(void)
+static void status_line_init(void)
 {
-    for (int round = 1; round <= 3; round++) {
-        uint32_t target = early_ticks + 18;    /* ~1 second at 18.2 Hz */
-        while (early_ticks < target)
-            hlt();                             /* sleep until an IRQ  */
-        klog(LOG_INFO, "IRQ0 has fired %u times (~%d s)",
-             (unsigned)early_ticks, round);
-    }
+    vga_reserve_status_line();
+    vga_write_at(1, 0, "Paul OS " PAULOS_VERSION,
+                 vga_attr(VGA_COLOR_BLUE, VGA_COLOR_LIGHT_GREY));
+    timer_set_tick_hook(status_line_tick);
 }
 
 /* A few nested calls so the panic demo shows a multi-frame stack trace. */
@@ -104,9 +112,11 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
      * exists would be a #NP; before the remap, it would look like a
      * CPU exception. */
     irq_init();
-    irq_install(IRQ_TIMER, early_tick);
+    klog(LOG_OK, "PIC remapped: IRQ 0-15 -> vectors 32-47");
+    timer_init(TIMER_HZ);
     sti();
-    klog(LOG_OK, "PIC remapped (IRQ 0-15 -> vectors 32-47), interrupts ON");
+    klog(LOG_OK, "interrupts ON");
+    status_line_init();
 
     /* 6. What did the bootloader and the hardware give us? */
     multiboot_print_info(mbi);
@@ -131,11 +141,19 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         demo_level1(20);
     demos_run(cmdline);
 
-    watch_irq0();
+    if (cpu_has_tsc()) {
+        uint64_t tsc_hz = timer_measure_tsc_hz(100);
+        klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
+             (unsigned)(tsc_hz / 1000000));
+    }
+    klog(LOG_INFO, "sleeping 1 s with timer_sleep_ms(1000)...");
+    uint64_t t0 = timer_uptime_ms();
+    timer_sleep_ms(1000);
+    klog(LOG_OK, "woke up after %u ms", (unsigned)(timer_uptime_ms() - t0));
     irq_print_stats();
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 17: interrupts flowing. Idle.");
+    klog(LOG_OK, "Week 3, Day 18: watch the clock in the top-right corner.");
 
     /* The idle loop: sleep until the next interrupt, handle it, sleep
      * again. Unlike halt_forever() this keeps interrupts ON. */

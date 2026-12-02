@@ -149,6 +149,10 @@ $(BUILD)/host/test_format: tests/host/test_format.c $(SRC)/lib/format.c $(SRC)/i
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -Wno-format -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_timer: tests/host/test_timer.c $(SRC)/include/timer.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

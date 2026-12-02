@@ -107,6 +107,30 @@ int main(void)
     vga_get_cursor(&col, &row);
     CHECK(col == 10 && row == 5);
 
+    /* status line (Day 18): row 0 must survive scrolling and clearing */
+    vga_clear();
+    vga_write("first");
+    vga_reserve_status_line();
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1 && col == 0);                 /* moved off row 0 */
+    vga_write_at(0, 0, "STATUS", 0x70);
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1 && col == 0);                 /* cursor untouched */
+    for (int i = 0; i < 40; i++)
+        vga_write("scroll me\n");
+    CHECK(ch(0, 0) == 'S' && ch(5, 0) == 'S');
+    CHECK(vga_read_cell(0, 0) == (uint16_t)('S' | 0x70 << 8));
+    CHECK(ch(0, 1) == 's');                      /* row 1 scrolled normally */
+    vga_clear();
+    CHECK(ch(0, 0) == 'S' && ch(0, 1) == ' ');
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1);
+    vga_write("\b");                             /* can't back into row 0 */
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1 && col == 0);
+    vga_put_at(80, 0, 'X', 0x07);                /* out of range: ignored */
+    CHECK(vga_attr(VGA_COLOR_WHITE, VGA_COLOR_BLUE) == 0x1F);
+
     printf("vga: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }
