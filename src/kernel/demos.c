@@ -11,6 +11,7 @@
 #include "demos.h"
 #include "fault.h"
 #include "isr.h"
+#include "string.h"
 
 /* 'volatile' stops GCC from seeing "1 / 0" at compile time: dividing by
  * a constant zero is undefined behaviour and GCC may delete it or warn.
@@ -100,6 +101,17 @@ void demos_run(const char *cmdline)
             klog(LOG_INFO, "demo '%s': %s", demos[i].word, demos[i].what);
             demos[i].fn();
         }
+}
+
+int demos_run_one(const char *word)
+{
+    for (unsigned i = 0; i < sizeof demos / sizeof demos[0]; i++)
+        if (strcmp(word, demos[i].word) == 0) {
+            klog(LOG_INFO, "demo '%s': %s", demos[i].word, demos[i].what);
+            demos[i].fn();
+            return 0;
+        }
+    return -1;
 }
 
 void demos_list(void)

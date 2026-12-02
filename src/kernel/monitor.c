@@ -6,6 +6,7 @@
  */
 #include <stdint.h>
 #include "cmdline.h"
+#include "cpu.h"
 #include "console.h"
 #include "demos.h"
 #include "gdt.h"
@@ -14,6 +15,7 @@
 #include "irq.h"
 #include "keyboard.h"
 #include "monitor.h"
+#include "multiboot.h"
 #include "readline.h"
 #include "string.h"
 #include "timer.h"
@@ -26,6 +28,7 @@ struct command {
 };
 
 static void cmd_help(const char *args);
+static const struct multiboot_info *boot_info;
 
 static void cmd_uptime(const char *args)
 {
@@ -70,6 +73,40 @@ static void cmd_sleep(const char *args)
     kprintf("slept %u ms\n", (unsigned)(timer_uptime_ms() - t0));
 }
 
+static void cmd_tables(const char *args)
+{
+    if (strcmp(args, "gdt") == 0)
+        gdt_dump();
+    else if (strcmp(args, "idt") == 0)
+        idt_dump(0, 48);
+    else
+        kprintf("usage: tables gdt|idt\n");
+}
+
+static void cmd_crash(const char *args)
+{
+    if (*args == '\0' || demos_run_one(args) < 0) {
+        kprintf("usage: crash <demo>   (catch and int3 survive; the rest halt)\n");
+        demos_list();
+    }
+}
+
+static void cmd_showkeys(const char *args)
+{
+    int on = strcmp(args, "off") != 0;
+    kbd_set_showkeys(on);
+    kprintf("showkeys %s%s\n", on ? "on" : "off",
+            on ? " - type 'showkeys off' (you will see the scancodes)" : "");
+}
+
+static void cmd_info(const char *args)
+{
+    (void)args;
+    if (boot_info)
+        multiboot_print_info(boot_info);
+    cpu_print_info();
+}
+
 static void cmd_reboot(const char *args)
 {
     (void)args;
@@ -84,6 +121,10 @@ static const struct command commands[] = {
     { "echo",   "print the rest of the line",            cmd_echo   },
     { "sleep",  "sleep N milliseconds (timer test)",     cmd_sleep  },
     { "clear",  "clear the screen",                      cmd_clear  },
+    { "info",   "boot information and CPU",              cmd_info   },
+    { "tables", "dump a CPU table: tables gdt|idt",      cmd_tables },
+    { "crash",  "run a demo: crash div0 | ud | catch...", cmd_crash  },
+    { "showkeys", "print raw scancodes: showkeys [off]", cmd_showkeys },
     { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
 #define NCOMMANDS (sizeof commands / sizeof commands[0])
@@ -92,7 +133,7 @@ static void cmd_help(const char *args)
 {
     (void)args;
     for (unsigned i = 0; i < NCOMMANDS; i++)
-        kprintf("  %-8s %s\n", commands[i].name, commands[i].help);
+        kprintf("  %-9s %s\n", commands[i].name, commands[i].help);
 }
 
 /* Split "sleep 500" into the command word and the rest ("500"). */
@@ -119,10 +160,11 @@ static void run(char *line)
     kprintf("unknown command '%s' (try 'help')\n", line);
 }
 
-void monitor_run(void)
+void monitor_run(const struct multiboot_info *mbi)
 {
     char line[128];
 
+    boot_info = mbi;
     kprintf("Kernel monitor. Type 'help'. Input: PS/2 keyboard%s.\n",
             console_has_serial() ? " or this terminal (serial)" : "");
     for (;;) {

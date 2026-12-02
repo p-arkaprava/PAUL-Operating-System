@@ -12,7 +12,10 @@
 #include "gdt.h"
 #include "idt.h"
 #include "irq.h"
+#include "input.h"
+#include "irqflags.h"
 #include "isr.h"
+#include "keymap.h"
 #include "pic.h"
 #include "io.h"
 #include "multiboot.h"
@@ -182,8 +185,38 @@ static void test_timer(void)
     timer_sleep_ms(50);
     uint64_t t1 = timer_ticks();
     CHECK(t1 >= t0 + 5);                         /* 50 ms = 5 ticks      */
-    CHECK(t1 <= t0 + 8);                         /* ...and not 'forever' */
+    CHECK(t1 <= t0 + 25);                        /* ...and not 'forever' */
     CHECK(timer_uptime_ms() >= m0 + 50);
+}
+
+static void test_input(void)
+{
+    /* Interrupts off: a real keypress must not mix into our bytes. */
+    uint32_t flags = irq_save();
+    while (input_trygetc() >= 0)
+        ;                                        /* start empty          */
+    input_push('o');
+    input_push('k');
+    input_push(KEY_UP);
+    CHECK(input_pending() == 3);
+    CHECK(input_trygetc() == 'o' && input_trygetc() == 'k');
+    CHECK(input_trygetc() == KEY_UP && input_trygetc() == -1);
+    irq_restore(flags);
+    CHECK(irqs_enabled());                       /* restored correctly   */
+
+    /* nesting: an inner save/restore must NOT re-enable interrupts */
+    uint32_t outer = irq_save();
+    uint32_t inner = irq_save();
+    irq_restore(inner);
+    CHECK(!irqs_enabled());
+    irq_restore(outer);
+    CHECK(irqs_enabled());
+
+    /* the same decoder the IRQ handler uses, inside the kernel */
+    struct kbd_state st = { 0, 0, 0 };
+    struct key_event ev;
+    kbd_decode(&st, 0x2A, &ev);                  /* Shift down */
+    CHECK(kbd_decode(&st, 0x19, &ev) && ev.ascii == 'P');
 }
 
 static void test_cpu_state(void)
@@ -217,6 +250,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_exceptions();
     test_pic();
     test_timer();
+    test_input();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",

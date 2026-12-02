@@ -2,6 +2,8 @@
 #ifndef PAULOS_MONITOR_H
 #define PAULOS_MONITOR_H
 
-void monitor_run(void) __attribute__((noreturn));
+#include "multiboot.h"
+
+void monitor_run(const struct multiboot_info *mbi) __attribute__((noreturn));
 
 #endif

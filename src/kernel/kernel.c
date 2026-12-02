@@ -65,12 +65,13 @@ static void status_line_tick(uint64_t ticks)
                  vga_attr(VGA_COLOR_BLACK, VGA_COLOR_LIGHT_GREY));
 }
 
+/* Reserve row 0 before printing anything, so no boot message is lost
+ * under the bar. The clock part starts once the timer runs. */
 static void status_line_init(void)
 {
     vga_reserve_status_line();
     vga_write_at(1, 0, "Paul OS " PAULOS_VERSION,
                  vga_attr(VGA_COLOR_BLUE, VGA_COLOR_LIGHT_GREY));
-    timer_set_tick_hook(status_line_tick);
 }
 
 /* A few nested calls so the panic demo shows a multi-frame stack trace. */
@@ -88,6 +89,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
 
     /* 1. Output first. */
     console_init();
+    status_line_init();
     print_banner();
     klog(LOG_OK, "VGA text console %dx%d", VGA_WIDTH, VGA_HEIGHT);
     if (console_has_serial())
@@ -120,8 +122,8 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     kbd_init();
     serial_enable_rx_irq();
     sti();
+    timer_set_tick_hook(status_line_tick);
     klog(LOG_OK, "interrupts ON");
-    status_line_init();
 
     /* 6. What did the bootloader and the hardware give us? */
     multiboot_print_info(mbi);
@@ -137,7 +139,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
     if (cmdline_has(cmdline, "idt"))
-        idt_dump(0, 34);
+        idt_dump(0, 48);
     if (cmdline_has(cmdline, "test")) {
         int failures = selftest_run(mbi);
         qemu_exit(failures ? 0x11 : 0x10);   /* QEMU exit status 35 / 33 */
@@ -157,9 +159,9 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 20: boot complete.");
+    klog(LOG_OK, "Week 3 complete: exceptions, IRQs, timer, keyboard.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */
-    monitor_run();
+    monitor_run(mbi);
 }
