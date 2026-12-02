@@ -1,8 +1,9 @@
 /* src/kernel/multiboot.c - read what the bootloader told us.
  *
- * Paging is still OFF, so a physical address IS a usable pointer: we can
- * cast mbi->cmdline straight to (const char *). In Week 4, once paging is
- * on, this only keeps working because we identity-map low memory. */
+ * Before paging, a physical address IS a usable pointer: we can cast
+ * mbi->cmdline straight to (const char *). Since Week 4 (paging on) this
+ * still works only because paging_init identity-maps the first 16 MiB,
+ * where the bootloader puts this data. */
 #include <stdint.h>
 #include "console.h"
 #include "cmdline.h"

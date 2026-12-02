@@ -60,12 +60,12 @@ Book = *Operating System Concepts*, 10th ed.
 ## Phase 3 — Memory Management (Days 18–30)
 **Goal:** the kernel knows what RAM exists, runs with paging enabled, and has `kmalloc`/`kfree`.
 
-- [ ] Parse the Multiboot memory map
-- [ ] Physical memory manager (bitmap of 4 KiB frames): `pmm_alloc()` / `pmm_free()`
-- [ ] Page directory + page tables, identity-map the kernel, enable paging (CR0, CR3)
-- [ ] Page-fault handler that prints the faulting address (CR2)
-- [ ] Map / unmap pages: `vmm_map(virt, phys, flags)`
-- [ ] Kernel heap: `kmalloc()` / `kfree()` (start with a simple linked-list allocator)
+- [x] Parse the Multiboot memory map
+- [x] Physical memory manager (bitmap of 4 KiB frames): `pmm_alloc()` / `pmm_free()`
+- [x] Page directory + page tables, identity-map the kernel, enable paging (CR0, CR3)
+- [x] Page-fault handler that prints the faulting address (CR2)
+- [x] Map / unmap pages: `vmm_map(virt, phys, flags)`
+- [x] Kernel heap: `kmalloc()` / `kfree()` (start with a simple linked-list allocator)
 - [ ] *(Stretch)* move the kernel to the higher half (`0xC0000000`)
 
 **Read:** Ch 9.1–9.4 (paging, page tables), 9.6 (Intel 32/64-bit paging), 10.1 (virtual memory), 10.8 (allocating kernel memory)

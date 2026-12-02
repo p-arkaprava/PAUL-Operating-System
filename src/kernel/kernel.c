@@ -1,4 +1,4 @@
-/* src/kernel/kernel.c - Paul OS kernel entry point (Week 3).
+/* src/kernel/kernel.c - Paul OS kernel entry point (Week 4).
  *
  * kernel_main is a short list of "bring up X" steps; each subsystem
  * lives in its own file. Boot order matters:
@@ -8,6 +8,7 @@
  *                       not a silent reboot
  *   4. PIC + IRQs     - remap IRQs to vectors 32-47, timer, then STI
  *   5. information    - Multiboot data, CPU, clock
+ *   6. memory         - frame allocator, paging, kernel heap (Week 4)
  */
 #include <stdint.h>
 #include "console.h"
@@ -15,6 +16,7 @@
 #include "cpu.h"
 #include "demos.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "io.h"
 #include "irq.h"
@@ -22,20 +24,23 @@
 #include "keyboard.h"
 #include "monitor.h"
 #include "multiboot.h"
+#include "paging.h"
 #include "panic.h"
 #include "pic.h"
+#include "pmm.h"
 #include "rtc.h"
 #include "selftest.h"
 #include "serial.h"
 #include "format.h"
 #include "timer.h"
+#include "vmm.h"
 #include "vga.h"
 
 #if defined(__linux__)
 #error "Compiled with the host compiler: use the i686-elf cross-compiler"
 #endif
 
-#define PAULOS_VERSION "0.0.3-week3"
+#define PAULOS_VERSION "0.0.4-week4"
 
 static void print_banner(void)
 {
@@ -129,17 +134,33 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     multiboot_print_info(mbi);
     cpu_print_info();
 
+    /* 7. Physical memory: which frames of RAM are free? */
+    pmm_init(mbi);
+    pmm_print_stats();
+
+    /* 8. Virtual memory: from here on every address is translated. */
+    paging_init();
+    klog(LOG_OK, "paging ON: CR0=%#x CR3=%#x, first %u MiB identity-mapped",
+         (unsigned)read_cr0(), (unsigned)read_cr3(), IDENTITY_MAP_MB);
+    vmm_protect_kernel();
+    klog(LOG_OK, "kernel code read-only, page 0 unmapped (NULL guard)");
+
+    /* 9. Kernel heap: small objects of any size. */
+    kheap_init();
+
     struct rtc_time now;
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
 
-    /* 7. Optional modes chosen on the kernel command line. */
+    /* 10. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();
     if (cmdline_has(cmdline, "idt"))
         idt_dump(0, 48);
+    if (cmdline_has(cmdline, "paging"))
+        paging_dump();
     if (cmdline_has(cmdline, "test")) {
         int failures = selftest_run(mbi);
         qemu_exit(failures ? 0x11 : 0x10);   /* QEMU exit status 35 / 33 */
@@ -159,7 +180,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3 complete: exceptions, IRQs, timer, keyboard.");
+    klog(LOG_OK, "Week 4 complete: interrupts, paging and kmalloc. Try 'meminfo'.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

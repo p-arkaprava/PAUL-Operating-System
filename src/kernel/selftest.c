@@ -10,18 +10,22 @@
 #include "format.h"
 #include "fault.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "irq.h"
 #include "input.h"
 #include "irqflags.h"
 #include "isr.h"
 #include "keymap.h"
+#include "paging.h"
 #include "pic.h"
+#include "pmm.h"
 #include "io.h"
 #include "multiboot.h"
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "vmm.h"
 
 extern char kernel_start[], kernel_end[];
 extern char stack_bottom[], stack_top[];
@@ -219,10 +223,178 @@ static void test_input(void)
     CHECK(kbd_decode(&st, 0x19, &ev) && ev.ascii == 'P');
 }
 
+static void test_pmm(void)
+{
+    CHECK(pmm_total_frames() > 1000);            /* QEMU: 128 MiB = 32k   */
+    CHECK(!pmm_is_free(0));                      /* frame 0 never handed  */
+    CHECK(!pmm_is_free((uint32_t)(uintptr_t)kernel_start));
+    CHECK(!pmm_is_free((uint32_t)(uintptr_t)kernel_end - 1));
+
+    uint32_t before = pmm_free_frames();
+    uint32_t a = pmm_alloc(), b = pmm_alloc();
+    CHECK(a != 0 && b != 0 && a != b);
+    CHECK((a & 0xFFF) == 0 && (b & 0xFFF) == 0); /* frame aligned         */
+    CHECK(a >= (uint32_t)(uintptr_t)kernel_end); /* not inside the kernel */
+    CHECK(!pmm_is_free(a) && pmm_free_frames() == before - 2);
+    pmm_free(a);
+    pmm_free(b);
+    CHECK(pmm_free_frames() == before && pmm_is_free(a));
+
+    uint32_t run = pmm_alloc_contig(16);        /* 64 KiB in one piece   */
+    CHECK(run != 0 && (run & 0xFFF) == 0);
+    int all_used = 1;
+    for (uint32_t i = 0; i < 16; i++)
+        if (pmm_is_free(run + i * FRAME_SIZE)) all_used = 0;
+    CHECK(all_used);
+    pmm_free_contig(run, 16);
+    CHECK(pmm_free_frames() == before);
+}
+
+static void do_pf(void) { volatile uint32_t x = *(volatile uint32_t *)0xA0000000u; (void)x; }
+
+static void test_paging(void)
+{
+    CHECK(paging_enabled());
+
+    /* The recursive window: the directory, seen through itself. */
+    uint32_t *pd = pd_view();
+    CHECK((pd[RECURSIVE_SLOT] & PAGE_MASK) == read_cr3());
+    CHECK(pd[0] & PG_PRESENT);                   /* identity map present */
+    CHECK(!(pd[PD_INDEX(0xA0000000u)] & PG_PRESENT));
+
+    /* PTE for the VGA buffer: identity, writable */
+    uint32_t *pte = (uint32_t *)pte_vaddr(0xB8000);
+    CHECK((*pte & PAGE_MASK) == 0xB8000 && (*pte & PG_WRITE));
+
+    /* After we wrote to the screen, the CPU set Dirty + Accessed. */
+    CHECK((*pte & (PG_ACCESSED | PG_DIRTY)) == (PG_ACCESSED | PG_DIRTY));
+
+    /* An unmapped read: #PF, CR2 = the address, error code 0 =
+     * "not present, read, kernel mode". */
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        do_pf();
+        fault_disarm();
+        CHECK(0 && "no page fault");
+    } else {
+        CHECK(fc.vector == 14 && fc.cr2 == 0xA0000000u && fc.err_code == 0);
+    }
+}
+
+/* Did fn fault with this vector and error code? */
+static int faults_with(void (*fn)(void), uint32_t vector, uint32_t err,
+                       uint32_t cr2)
+{
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        fn();
+        fault_disarm();
+        return 0;
+    }
+    return fc.vector == vector && fc.err_code == err && fc.cr2 == cr2;
+}
+
+static volatile int *volatile null_ptr;      /* = 0; volatile so GCC */
+static void do_null(void)   { volatile int x = null_ptr[1]; (void)x; }  /* can't see it */
+static void do_wcode(void)  { *(volatile uint8_t *)(uintptr_t)kernel_start = 0; }
+static volatile uint32_t *test_va = (volatile uint32_t *)0xD0000000u;
+static void do_touch(void)  { volatile uint32_t x = *test_va; (void)x; }
+static void do_write(void)  { *test_va = 1; }
+
+static void test_vmm(void)
+{
+    uint32_t free0 = pmm_free_frames();
+    uint32_t va = (uint32_t)(uintptr_t)test_va, phys;
+
+    /* map: a new page table is needed for 0xD0000000 (frame from pmm) */
+    uint32_t frame = pmm_alloc();
+    CHECK(vmm_map(va, frame, PG_WRITE) == VMM_OK);
+    CHECK(vmm_map(va, frame, PG_WRITE) == VMM_EEXIST);
+    CHECK(vmm_map(va + 1, frame, PG_WRITE) == VMM_EINVAL);
+    CHECK(vmm_map(0xFFC00000u, frame, PG_WRITE) == VMM_EINVAL);
+    CHECK(vmm_translate(va + 0x123, &phys) == 0 && phys == frame + 0x123);
+    *test_va = 0xCAFEF00D;
+    CHECK(*test_va == 0xCAFEF00D);
+
+    /* alias: same frame at a second address sees the same data */
+    CHECK(vmm_map(va + 0x10000, frame, 0) == VMM_OK);      /* read-only */
+    CHECK(*(volatile uint32_t *)(uintptr_t)(va + 0x10000) == 0xCAFEF00D);
+    CHECK(!(vmm_flags(va + 0x10000) & PG_WRITE));
+    CHECK(vmm_unmap(va + 0x10000) == frame);
+
+    /* read-only via flags: write faults, error = present|write = 3 */
+    CHECK(vmm_set_flags(va, 0, PG_WRITE) == 0);
+    CHECK(faults_with(do_write, 14, 0x3, va));
+    vmm_set_flags(va, PG_WRITE, 0);
+
+    /* unmap: the TLB was flushed, so the next access faults */
+    CHECK(vmm_unmap(va) == frame);
+    CHECK(vmm_translate(va, &phys) == -1);
+    CHECK(faults_with(do_touch, 14, 0x0, va));
+    pmm_free(frame);
+
+    /* vmm_alloc: zeroed pages, freed again by vmm_free */
+    CHECK(vmm_alloc(va, 4, PG_WRITE) == VMM_OK);
+    int zero = 1;
+    for (uint32_t i = 0; i < 4 * 1024; i++)
+        if (test_va[i] != 0) zero = 0;
+    CHECK(zero);
+    vmm_free(va, 4);
+    CHECK(vmm_translate(va, &phys) == -1);
+    /* one frame is still in use: the page table at 0xD0000000 */
+    CHECK(pmm_free_frames() == free0 - 1);
+
+    /* the protections set at boot */
+    CHECK(faults_with(do_null, 14, 0x0, 4));              /* NULL guard */
+    CHECK(faults_with(do_wcode, 14, 0x3,                  /* R/O code   */
+                      (uint32_t)(uintptr_t)kernel_start));
+    CHECK(!(vmm_flags((uint32_t)(uintptr_t)kernel_start) & PG_WRITE));
+    CHECK(vmm_flags((uint32_t)(uintptr_t)stack_bottom) & PG_WRITE);
+}
+
+static void test_heap(void)
+{
+    struct heap_stats st0, st;
+    heap_get_stats(&st0);
+
+    char *a = kmalloc(24), *b = kmalloc(3000), *c = kcalloc(10, 100);
+    CHECK(a && b && c);
+    CHECK(((uintptr_t)a & 15) == 0 && ((uintptr_t)b & 15) == 0);
+    CHECK((uintptr_t)a >= KHEAP_START && (uintptr_t)b < KHEAP_MAX);
+    strncpy(a, "kernel heap", 24);
+    memset(b, 0x42, 3000);
+    CHECK(strcmp(a, "kernel heap") == 0 && b[2999] == 0x42);
+    CHECK(c[0] == 0 && c[999] == 0);
+
+    /* the heap's pages really are mapped, to frames from the pmm */
+    uint32_t phys;
+    CHECK(vmm_translate((uint32_t)(uintptr_t)b, &phys) == 0);
+    CHECK(!pmm_is_free(phys & PAGE_MASK));
+
+    /* a 20 KiB block spans pages that need not be physically adjacent,
+     * yet it is one contiguous range of virtual addresses */
+    char *big = kmalloc(20000);
+    CHECK(big != 0);
+    memset(big, 0x7E, 20000);
+    CHECK(big[0] == 0x7E && big[19999] == 0x7E);
+
+    a = krealloc(a, 4000);
+    CHECK(a && strcmp(a, "kernel heap") == 0);
+    CHECK(heap_check() == 0);
+
+    kfree(a); kfree(b); kfree(c); kfree(big);
+    heap_get_stats(&st);
+    CHECK(st.used_blocks == st0.used_blocks);    /* all returned          */
+    CHECK(heap_check() == 0);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
-    CHECK(!(read_cr0() & 0x80000000u));          /* PG: paging still off   */
+    CHECK(read_cr0() & 0x80000000u);             /* PG: paging ON          */
+    CHECK(read_cr0() & 0x00010000u);             /* WP: kernel obeys R/O   */
     CHECK(read_eflags() & 0x200u);               /* IF: interrupts ON now  */
 
     uint32_t esp = read_esp();                   /* we run on OUR stack    */
@@ -251,6 +423,10 @@ int selftest_run(const struct multiboot_info *mbi)
     test_pic();
     test_timer();
     test_input();
+    test_pmm();
+    test_paging();
+    test_vmm();
+    test_heap();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",

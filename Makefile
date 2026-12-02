@@ -1,5 +1,5 @@
 # =====================================================================
-#  Paul OS - Makefile (Week 3)
+#  Paul OS - Makefile (Week 4)
 #  Run `make help` to list the targets.
 #
 #  REMEMBER: every recipe line (the indented commands) starts with a real
@@ -54,7 +54,7 @@ OBJS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.o) \
             $(ASM_SRCS:$(SRC)/%.asm=$(BUILD)/%.asm.o)
 DEPS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.d)
 
-.PHONY: all iso run run-kernel run-nox gdt idt panic demo showkeys test host-test check \
+.PHONY: all iso run run-kernel run-nox gdt idt paging panic demo showkeys test host-test check \
         debug monitor disasm symbols size addr clean help
 
 all: $(KERNEL)
@@ -103,6 +103,9 @@ gdt: $(KERNEL)
 
 panic: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "panic" -serial stdio
+
+paging: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "paging" -serial stdio
 
 showkeys: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "showkeys" -serial stdio
@@ -164,6 +167,18 @@ $(BUILD)/host/test_ringbuf: tests/host/test_ringbuf.c $(SRC)/include/ringbuf.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_pmm: tests/host/test_pmm.c $(SRC)/mm/pmm.c $(SRC)/include/pmm.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_paging: tests/host/test_paging.c $(SRC)/include/paging.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_heap: tests/host/test_heap.c $(SRC)/mm/heap.c $(SRC)/include/heap.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------
@@ -206,6 +221,7 @@ help:
 	@echo "make idt        boot and dump the IDT"
 	@echo "make demo D=x   boot a crash-on-purpose demo (div0, ...)"
 	@echo "make showkeys   boot and print every keyboard scancode"
+	@echo "make paging     boot and dump the page directory"
 	@echo "make test       in-kernel self-tests, exit status checked"
 	@echo "make host-test  unit tests of kernel C code on Linux"
 	@echo "make check      host-test + test"

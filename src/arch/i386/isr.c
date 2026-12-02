@@ -119,6 +119,12 @@ static void explain_error_code(const struct regs *r)
                 (e & 4) ? "user" : "kernel",
                 (e & 8) ? ", reserved bit set" : "",
                 (e & 16) ? ", instruction fetch" : "");
+        if (read_cr2() < 0x1000)
+            kprintf("  -> an address in the first page: a NULL pointer dereference?\n");
+        else if (!(e & 1))
+            kprintf("  -> nothing is mapped there (see 'paging' / vmm_map)\n");
+        else if (e & 2)
+            kprintf("  -> the page is mapped READ-ONLY\n");
         break;
     default:
         break;

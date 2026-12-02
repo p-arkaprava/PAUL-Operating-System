@@ -290,6 +290,14 @@ Week 1 complete. CPU halting.
 
 ## 6. Changelog
 
+### 2 Dec 2026: Week 4 — Memory management (Days 22–28, tag `v0.0.4`)
+- **Physical memory:** bitmap frame allocator built from the Multiboot map, reserved regions, first fit with search hints, contiguous allocation, double-free detection, RAM map picture.
+- **Paging:** on, with the first 16 MiB identity-mapped, a recursive page-directory slot, CR0.PG+WP, read-only kernel code, a NULL guard page, and page-fault reports with hints.
+- **VMM:** `vmm_map`/`unmap`/`translate`/`set_flags` through the recursive window, `invlpg`, zeroed `vmm_alloc`.
+- **Kernel heap** at `0xC0000000`: first-fit `kmalloc`/`kfree` with splitting, coalescing, grow-on-demand, double-free/bad-pointer/use-after-free detection, `kcalloc`, `krealloc`, `heap_check`, stress test.
+- **Monitor:** `meminfo`, `translate`, `alloc`, `free`, `heap`, `paging`; `crash catch` now recovers from 7 exceptions.
+- `make check`: 293 host checks + 113 in-kernel checks pass (the guide says 114: one page-fault test is an if/else with a `CHECK` in each branch, so only one runs).
+
 ### 2 Dec 2026: Week 3 — Interrupts (Days 15–21, tag `v0.0.3`)
 - **IDT + exceptions:** 256-entry IDT, 32 exception stubs, full register/stack-trace report instead of a silent reboot; handler table, error-code decoding, `int3` trap, `ksetjmp`/`klongjmp` fault catcher (recover from a fault on purpose).
 - **Hardware IRQs:** 8259 PIC remapped to vectors 32–47 with mask/EOI and spurious-IRQ detection; PIT at 100 Hz with a live uptime status line and TSC calibration.

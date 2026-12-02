@@ -10,16 +10,20 @@
 #include "console.h"
 #include "demos.h"
 #include "gdt.h"
+#include "heap.h"
 #include "idt.h"
 #include "input.h"
 #include "irq.h"
 #include "keyboard.h"
 #include "monitor.h"
 #include "multiboot.h"
+#include "paging.h"
+#include "pmm.h"
 #include "readline.h"
 #include "string.h"
 #include "timer.h"
 #include "vga.h"
+#include "vmm.h"
 
 struct command {
     const char *name;
@@ -107,6 +111,100 @@ static void cmd_info(const char *args)
     cpu_print_info();
 }
 
+static void cmd_heap(const char *args)
+{
+    (void)args;
+    heap_dump();
+}
+
+/* "1234", "0x1f00" -> number. Returns 0 if the text is not a number. */
+static int parse_number(const char *s, uint32_t *out)
+{
+    uint32_t v = 0, base = 10;
+    if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
+        base = 16;
+        s += 2;
+    }
+    if (*s == '\0')
+        return 0;
+    for (; *s && *s != ' '; s++) {
+        uint32_t d;
+        if (*s >= '0' && *s <= '9')                    d = (uint32_t)(*s - '0');
+        else if (base == 16 && *s >= 'a' && *s <= 'f') d = (uint32_t)(*s - 'a' + 10);
+        else if (base == 16 && *s >= 'A' && *s <= 'F') d = (uint32_t)(*s - 'A' + 10);
+        else return 0;
+        v = v * base + d;
+    }
+    *out = v;
+    return 1;
+}
+
+static void cmd_meminfo(const char *args)
+{
+    (void)args;
+    pmm_print_stats();
+    pmm_print_map();
+    struct heap_stats st;
+    heap_get_stats(&st);
+    kprintf("kernel heap: %u KiB mapped at %#x, %u bytes in %u blocks used, "
+            "%u free\n", (unsigned)(st.heap_bytes / 1024), (unsigned)KHEAP_START,
+            (unsigned)st.used_bytes, st.used_blocks, (unsigned)st.free_bytes);
+}
+
+static void cmd_translate(const char *args)
+{
+    uint32_t va, pa;
+    if (!parse_number(args, &va)) {
+        kprintf("usage: translate <virtual address>, e.g. translate 0xb8000\n");
+        return;
+    }
+    kprintf("virtual %#010x: PD index %u, PT index %u, offset %#x\n",
+            (unsigned)va, (unsigned)PD_INDEX(va), (unsigned)PT_INDEX(va),
+            (unsigned)PAGE_OFFSET(va));
+    if (!(pd_view()[PD_INDEX(va)] & PG_PRESENT)) {
+        kprintf("  no page table for this 4 MiB region: unmapped\n");
+        return;
+    }
+    if (vmm_translate(va, &pa) != 0) {
+        kprintf("  page table present, but this page is unmapped\n");
+        return;
+    }
+    uint32_t f = vmm_flags(va);
+    kprintf("  -> physical %#010x  [%s %s %s%s]\n", (unsigned)pa,
+            (f & PG_WRITE) ? "read/write" : "read-only",
+            (f & PG_USER) ? "user" : "kernel",
+            (f & PG_ACCESSED) ? "accessed" : "not accessed",
+            (f & PG_DIRTY) ? " dirty" : "");
+}
+
+static void cmd_paging(const char *args)
+{
+    (void)args;
+    paging_dump();
+}
+
+static void cmd_alloc(const char *args)
+{
+    uint32_t n;
+    if (!parse_number(args, &n) || n == 0) {
+        kprintf("usage: alloc <bytes>\n");
+        return;
+    }
+    void *p = kmalloc(n);
+    kprintf("kmalloc(%u) = %p\n", (unsigned)n, p);
+}
+
+static void cmd_free(const char *args)
+{
+    uint32_t a;
+    if (!parse_number(args, &a)) {
+        kprintf("usage: free <address from 'alloc'>  (a wrong one panics!)\n");
+        return;
+    }
+    kfree((void *)(uintptr_t)a);
+    kprintf("freed %#x\n", (unsigned)a);
+}
+
 static void cmd_reboot(const char *args)
 {
     (void)args;
@@ -125,6 +223,12 @@ static const struct command commands[] = {
     { "tables", "dump a CPU table: tables gdt|idt",      cmd_tables },
     { "crash",  "run a demo: crash div0 | ud | catch...", cmd_crash  },
     { "showkeys", "print raw scancodes: showkeys [off]", cmd_showkeys },
+    { "meminfo", "physical memory and heap usage",       cmd_meminfo },
+    { "paging", "list the page directory",               cmd_paging },
+    { "translate", "virtual -> physical: translate 0xb8000", cmd_translate },
+    { "heap",   "list kernel heap blocks",               cmd_heap   },
+    { "alloc",  "kmalloc N bytes and print the pointer", cmd_alloc  },
+    { "free",   "kfree an address from 'alloc'",         cmd_free   },
     { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
 #define NCOMMANDS (sizeof commands / sizeof commands[0])
