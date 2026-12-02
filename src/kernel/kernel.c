@@ -20,11 +20,13 @@
 #include "irq.h"
 #include "isr.h"
 #include "keyboard.h"
+#include "monitor.h"
 #include "multiboot.h"
 #include "panic.h"
 #include "pic.h"
 #include "rtc.h"
 #include "selftest.h"
+#include "serial.h"
 #include "format.h"
 #include "timer.h"
 #include "vga.h"
@@ -116,6 +118,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     klog(LOG_OK, "PIC remapped: IRQ 0-15 -> vectors 32-47");
     timer_init(TIMER_HZ);
     kbd_init();
+    serial_enable_rx_irq();
     sti();
     klog(LOG_OK, "interrupts ON");
     status_line_init();
@@ -152,17 +155,11 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
              (unsigned)(tsc_hz / 1000000));
     }
-    klog(LOG_INFO, "sleeping 1 s with timer_sleep_ms(1000)...");
-    uint64_t t0 = timer_uptime_ms();
-    timer_sleep_ms(1000);
-    klog(LOG_OK, "woke up after %u ms", (unsigned)(timer_uptime_ms() - t0));
-    irq_print_stats();
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 19: type something! (Ctrl+Alt+Del reboots)");
+    klog(LOG_OK, "Week 3, Day 20: boot complete.");
 
-    /* The idle loop: sleep until the next interrupt, handle it, sleep
-     * again. Unlike halt_forever() this keeps interrupts ON. */
-    for (;;)
-        hlt();
+    /* From here on the kernel only reacts: it sleeps in input_getc()
+     * (sti; hlt) and wakes for every interrupt. */
+    monitor_run();
 }

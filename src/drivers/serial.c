@@ -10,7 +10,10 @@
  * things depending on the DLAB bit (bit 7 of the Line Control Register).
  */
 #include "serial.h"
+#include "input.h"
 #include "io.h"
+#include "irq.h"
+#include "pic.h"
 
 #define COM1 0x3F8
 
@@ -26,6 +29,7 @@
 
 #define LCR_DLAB         0x80
 #define LCR_8N1          0x03   /* 8 data bits, no parity, 1 stop bit     */
+#define IER_RX_AVAILABLE 0x01   /* interrupt when a byte has arrived      */
 #define LSR_DATA_READY   0x01
 #define LSR_TX_EMPTY     0x20   /* transmit holding register empty        */
 #define MCR_DTR_RTS_OUT2 0x0B
@@ -85,6 +89,29 @@ void serial_write(const char *s)
 int serial_received(void)
 {
     return serial_ready && (inb(COM1 + UART_LSR) & LSR_DATA_READY);
+}
+
+/* Day 20: typing in the terminal that runs QEMU (-serial stdio) now
+ * reaches the kernel too. The UART raises IRQ 4 when a byte arrives;
+ * OUT2 in the MCR (set in serial_init) connects the UART's interrupt
+ * line to the PIC on PC hardware. */
+static void serial_irq(struct regs *r)
+{
+    (void)r;
+    while (inb(COM1 + UART_LSR) & LSR_DATA_READY) {
+        uint8_t c = inb(COM1 + UART_DATA);
+        if (c == '\r')
+            c = '\n';                       /* terminals send CR for Enter */
+        input_push(c);
+    }
+}
+
+void serial_enable_rx_irq(void)
+{
+    if (!serial_ready)
+        return;
+    irq_install(IRQ_COM1, serial_irq);
+    outb(COM1 + UART_IER, IER_RX_AVAILABLE);
 }
 
 char serial_getc(void)

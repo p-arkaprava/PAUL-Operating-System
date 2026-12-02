@@ -160,6 +160,10 @@ $(BUILD)/host/test_keymap: tests/host/test_keymap.c $(SRC)/drivers/keymap.c $(SR
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_ringbuf: tests/host/test_ringbuf.c $(SRC)/include/ringbuf.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

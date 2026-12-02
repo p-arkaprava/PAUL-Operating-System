@@ -13,6 +13,7 @@
  */
 #include "keyboard.h"
 #include "console.h"
+#include "input.h"
 #include "io.h"
 #include "irq.h"
 #include "pic.h"
@@ -38,8 +39,12 @@ static void handle_event(const struct key_event *ev)
         (ev->keycode == KEY_DELETE))
         kbd_reboot();
 
+    /* Day 20: don't print here. Queue the byte and let whoever is
+     * reading input decide what to do with it (echo, edit, ignore). */
     if (ev->ascii)
-        kputc(ev->ascii);              /* Day 19: echo straight to screen */
+        input_push((uint8_t)ev->ascii);
+    else if (ev->keycode >= 0x80)      /* arrows, Home, Delete...  */
+        input_push(ev->keycode);
 }
 
 static void kbd_irq(struct regs *r)
