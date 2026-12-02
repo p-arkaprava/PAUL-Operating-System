@@ -19,6 +19,7 @@
 #include "io.h"
 #include "irq.h"
 #include "isr.h"
+#include "keyboard.h"
 #include "multiboot.h"
 #include "panic.h"
 #include "pic.h"
@@ -114,6 +115,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     irq_init();
     klog(LOG_OK, "PIC remapped: IRQ 0-15 -> vectors 32-47");
     timer_init(TIMER_HZ);
+    kbd_init();
     sti();
     klog(LOG_OK, "interrupts ON");
     status_line_init();
@@ -139,6 +141,10 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
     if (cmdline_has(cmdline, "panic"))
         demo_level1(20);
+    if (cmdline_has(cmdline, "showkeys")) {
+        kbd_set_showkeys(1);
+        klog(LOG_INFO, "showkeys: every scancode byte is printed in hex");
+    }
     demos_run(cmdline);
 
     if (cpu_has_tsc()) {
@@ -153,7 +159,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     irq_print_stats();
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 3, Day 18: watch the clock in the top-right corner.");
+    klog(LOG_OK, "Week 3, Day 19: type something! (Ctrl+Alt+Del reboots)");
 
     /* The idle loop: sleep until the next interrupt, handle it, sleep
      * again. Unlike halt_forever() this keeps interrupts ON. */

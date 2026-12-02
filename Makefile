@@ -54,7 +54,7 @@ OBJS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.o) \
             $(ASM_SRCS:$(SRC)/%.asm=$(BUILD)/%.asm.o)
 DEPS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.d)
 
-.PHONY: all iso run run-kernel run-nox gdt idt panic demo test host-test check \
+.PHONY: all iso run run-kernel run-nox gdt idt panic demo showkeys test host-test check \
         debug monitor disasm symbols size addr clean help
 
 all: $(KERNEL)
@@ -103,6 +103,9 @@ gdt: $(KERNEL)
 
 panic: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "panic" -serial stdio
+
+showkeys: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "showkeys" -serial stdio
 
 idt: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "idt" -serial stdio
@@ -153,6 +156,10 @@ $(BUILD)/host/test_timer: tests/host/test_timer.c $(SRC)/include/timer.h
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_keymap: tests/host/test_keymap.c $(SRC)/drivers/keymap.c $(SRC)/include/keymap.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------
@@ -194,6 +201,7 @@ help:
 	@echo "make panic      boot and trigger the panic demo"
 	@echo "make idt        boot and dump the IDT"
 	@echo "make demo D=x   boot a crash-on-purpose demo (div0, ...)"
+	@echo "make showkeys   boot and print every keyboard scancode"
 	@echo "make test       in-kernel self-tests, exit status checked"
 	@echo "make host-test  unit tests of kernel C code on Linux"
 	@echo "make check      host-test + test"
