@@ -32,6 +32,7 @@
 #include "serial.h"
 #include "format.h"
 #include "timer.h"
+#include "vmm.h"
 #include "vga.h"
 
 #if defined(__linux__)
@@ -150,6 +151,8 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     paging_init();
     klog(LOG_OK, "paging ON: CR0=%#x CR3=%#x, first %u MiB identity-mapped",
          (unsigned)read_cr0(), (unsigned)read_cr3(), IDENTITY_MAP_MB);
+    vmm_protect_kernel();
+    klog(LOG_OK, "kernel code read-only, page 0 unmapped (NULL guard)");
 
     struct rtc_time now;
     rtc_read(&now);
@@ -183,7 +186,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4, Day 24: paging is on.");
+    klog(LOG_OK, "Week 4, Day 25: virtual memory manager ready.");
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */

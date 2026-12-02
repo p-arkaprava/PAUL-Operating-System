@@ -24,6 +24,7 @@
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "vmm.h"
 
 extern char kernel_start[], kernel_end[];
 extern char stack_bottom[], stack_top[];
@@ -280,6 +281,78 @@ static void test_paging(void)
     }
 }
 
+/* Did fn fault with this vector and error code? */
+static int faults_with(void (*fn)(void), uint32_t vector, uint32_t err,
+                       uint32_t cr2)
+{
+    struct fault_catcher fc;
+    fault_arm(&fc);
+    if (ksetjmp(&fc.jb) == 0) {
+        fn();
+        fault_disarm();
+        return 0;
+    }
+    return fc.vector == vector && fc.err_code == err && fc.cr2 == cr2;
+}
+
+static volatile int *volatile null_ptr;      /* = 0; volatile so GCC */
+static void do_null(void)   { volatile int x = null_ptr[1]; (void)x; }  /* can't see it */
+static void do_wcode(void)  { *(volatile uint8_t *)(uintptr_t)kernel_start = 0; }
+static volatile uint32_t *test_va = (volatile uint32_t *)0xD0000000u;
+static void do_touch(void)  { volatile uint32_t x = *test_va; (void)x; }
+static void do_write(void)  { *test_va = 1; }
+
+static void test_vmm(void)
+{
+    uint32_t free0 = pmm_free_frames();
+    uint32_t va = (uint32_t)(uintptr_t)test_va, phys;
+
+    /* map: a new page table is needed for 0xD0000000 (frame from pmm) */
+    uint32_t frame = pmm_alloc();
+    CHECK(vmm_map(va, frame, PG_WRITE) == VMM_OK);
+    CHECK(vmm_map(va, frame, PG_WRITE) == VMM_EEXIST);
+    CHECK(vmm_map(va + 1, frame, PG_WRITE) == VMM_EINVAL);
+    CHECK(vmm_map(0xFFC00000u, frame, PG_WRITE) == VMM_EINVAL);
+    CHECK(vmm_translate(va + 0x123, &phys) == 0 && phys == frame + 0x123);
+    *test_va = 0xCAFEF00D;
+    CHECK(*test_va == 0xCAFEF00D);
+
+    /* alias: same frame at a second address sees the same data */
+    CHECK(vmm_map(va + 0x10000, frame, 0) == VMM_OK);      /* read-only */
+    CHECK(*(volatile uint32_t *)(uintptr_t)(va + 0x10000) == 0xCAFEF00D);
+    CHECK(!(vmm_flags(va + 0x10000) & PG_WRITE));
+    CHECK(vmm_unmap(va + 0x10000) == frame);
+
+    /* read-only via flags: write faults, error = present|write = 3 */
+    CHECK(vmm_set_flags(va, 0, PG_WRITE) == 0);
+    CHECK(faults_with(do_write, 14, 0x3, va));
+    vmm_set_flags(va, PG_WRITE, 0);
+
+    /* unmap: the TLB was flushed, so the next access faults */
+    CHECK(vmm_unmap(va) == frame);
+    CHECK(vmm_translate(va, &phys) == -1);
+    CHECK(faults_with(do_touch, 14, 0x0, va));
+    pmm_free(frame);
+
+    /* vmm_alloc: zeroed pages, freed again by vmm_free */
+    CHECK(vmm_alloc(va, 4, PG_WRITE) == VMM_OK);
+    int zero = 1;
+    for (uint32_t i = 0; i < 4 * 1024; i++)
+        if (test_va[i] != 0) zero = 0;
+    CHECK(zero);
+    vmm_free(va, 4);
+    CHECK(vmm_translate(va, &phys) == -1);
+    /* one frame is still in use: the page table at 0xD0000000 */
+    CHECK(pmm_free_frames() == free0 - 1);
+
+    /* the protections set at boot */
+    CHECK(faults_with(do_null, 14, 0x0, 4));              /* NULL guard */
+    CHECK(faults_with(do_wcode, 14, 0x3,                  /* R/O code   */
+                      (uint32_t)(uintptr_t)kernel_start));
+    CHECK(!(vmm_flags((uint32_t)(uintptr_t)kernel_start) & PG_WRITE));
+    CHECK(vmm_flags((uint32_t)(uintptr_t)stack_bottom) & PG_WRITE);
+}
+
 static void test_cpu_state(void)
 {
     CHECK(read_cr0() & 1u);                      /* PE: protected mode on  */
@@ -315,6 +388,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_input();
     test_pmm();
     test_paging();
+    test_vmm();
     test_cpu_state();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
