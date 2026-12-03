@@ -524,7 +524,7 @@ static enum cursor_shape pointer_shape(void)
 }
 
 /* ---- the loop ------------------------------------------------------------------- */
-int wm_run(void)
+int wm_run(void (*startup)(void))
 {
     if (screen_open(1024, 768) != 0)
         return -1;
@@ -544,6 +544,8 @@ int wm_run(void)
         ;
     running = dirty = 1;
     drag.mode = DRAG_NONE;
+    if (startup)
+        startup();
 
     while (running) {
         struct mouse_event ev;
@@ -564,10 +566,15 @@ int wm_run(void)
             }
         }
 
+        /* Tick from a SNAPSHOT of the stack: a tick may open, focus or
+         * close windows, which reorders the stack under our feet - walking
+         * the live array could tick a window twice, or skip one. */
         uint64_t now = timer_uptime_ms();
-        for (int i = 0; i < count; i++)
-            if (stack[i]->tick && !(stack[i]->flags & WIN_CLOSING) &&
-                stack[i]->tick(stack[i], now))
+        struct window *snap[WM_MAX_WINDOWS];
+        int nsnap = count;
+        memcpy(snap, stack, sizeof(snap[0]) * (size_t)count);
+        for (int i = 0; i < nsnap; i++)
+            if (snap[i]->tick && !(snap[i]->flags & WIN_CLOSING) && snap[i]->tick(snap[i], now))
                 dirty = 1;
         if (desktop_tick(now))
             dirty = 1;

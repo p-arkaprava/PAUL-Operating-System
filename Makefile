@@ -54,7 +54,7 @@ OBJS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.o) \
             $(ASM_SRCS:$(SRC)/%.asm=$(BUILD)/%.asm.o)
 DEPS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.d)
 
-.PHONY: all iso run run-kernel run-sound run-nox gdt idt paging panic demo showkeys test host-test check \
+.PHONY: all iso run run-kernel run-sound run-gui run-nox gdt idt paging panic demo showkeys test host-test check \
         debug monitor disasm symbols size addr clean help
 
 all: $(KERNEL)
@@ -92,6 +92,10 @@ run: $(ISO)
 
 run-kernel: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "$(ARGS)" -serial stdio
+
+# Week 6: boot straight into the graphical desktop.
+run-gui: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "gui $(ARGS)" -serial stdio
 
 # With sound: the PC speaker (beep, play) through PulseAudio (WSLg has it).
 run-sound: $(KERNEL)

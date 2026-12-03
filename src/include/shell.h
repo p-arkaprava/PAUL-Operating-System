@@ -26,6 +26,7 @@ struct command_group {
 extern const struct command_group fs_commands;       /* fscmds.c (Day 31) */
 extern const struct command_group tool_commands;     /* tools.c  (Day 32) */
 extern const struct command_group gfx_commands;      /* gfxcmds.c (Week 6) */
+void gfx_boot_desktop(void);                         /* Day 40           */
 
 /* fscmds.c: the shell's current directory, and the starting files. */
 void            shell_fs_init(void);

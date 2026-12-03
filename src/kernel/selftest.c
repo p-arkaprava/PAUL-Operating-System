@@ -8,7 +8,10 @@
 #include "console.h"
 #include "cmdline.h"
 #include "cpu.h"
+#include "desktop.h"
 #include "display.h"
+#include "heap.h"
+#include "wm.h"
 #include "mouse.h"
 #include "screen.h"
 #include "format.h"
@@ -551,6 +554,79 @@ static void test_graphics(void)
     CHECK(mx == 320 && my == 240 && mb == 0);
 }
 
+/* Day 40: the desktop, driven from inside its own loop. A test window's
+ * tick runs one step per frame - like a user who clicks very fast - and
+ * finally quits the desktop. */
+static struct window *probe;
+static int            gui_step, gui_frames_ok;
+
+static int gui_probe_tick(struct window *w, uint64_t now)
+{
+    (void)now;
+    struct window *a, *n1;
+    switch (gui_step++) {
+    case 0:
+        CHECK(wm_focused() == w && wm_window_count() == 1);
+        app_launch(app_find("about"));
+        a = wm_find("about");
+        CHECK(a && wm_focused() == a && wm_window_count() == 2);
+        app_launch(app_find("about"));                 /* one About only:   */
+        CHECK(wm_window_count() == 2);                 /* it is focused     */
+        app_launch(app_find("notepad"));               /* Notepad: many     */
+        app_launch(app_find("notepad"));
+        CHECK(wm_window_count() == 4);
+        n1 = wm_find("notepad");
+        CHECK(n1 && wm_focused() == n1);
+        wm_focus(w);
+        CHECK(wm_focused() == w && wm_window_at(3) == w);   /* top of the stack */
+        a->flags |= WIN_MINIMIZED;                     /* minimized: not focusable */
+        CHECK(wm_focused() == w);
+        wm_focus(a);
+        CHECK(!(a->flags & WIN_MINIMIZED) && wm_focused() == a);
+        wm_close(a);                                   /* deferred to frame end */
+        CHECK(wm_window_count() == 3);
+        break;
+    case 1:
+        CHECK(!wm_find("about") && wm_window_count() == 3);
+        CHECK(app_find("terminal") && app_find("paint") && app_find("settings") && !app_find("x"));
+        gui_frames_ok = wm_frame_count() > 0;
+        app_launch(app_find("sysmon"));
+        app_launch(app_find("calc"));
+        app_launch(app_find("snake"));
+        app_launch(app_find("clock"));
+        app_launch(app_find("files"));
+        app_launch(app_find("paint"));
+        break;
+    case 2:
+        CHECK(wm_window_count() == 9);                 /* all drew one frame */
+        wm_quit();
+        break;
+    }
+    return 1;
+}
+
+static void gui_probe_start(void)
+{
+    probe = wm_open("probe", "self-test", ICON_LOGO, 200, 100);
+    if (probe)
+        probe->tick = gui_probe_tick;
+}
+
+static void test_desktop(void)
+{
+    if (!display_available())
+        return;
+    struct heap_stats before, after;
+    heap_get_stats(&before);
+    gui_step = 0;
+    CHECK(wm_run(gui_probe_start) == 0);
+    CHECK(gui_step == 3 && gui_frames_ok);
+    CHECK(!display_is_graphics() && !wm_running());
+    heap_get_stats(&after);
+    CHECK(after.used_bytes == before.used_bytes);      /* every window freed */
+    CHECK(heap_check() == 0);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -582,6 +658,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_devices();
     test_options();
     test_graphics();
+    test_desktop();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

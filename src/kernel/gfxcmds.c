@@ -257,7 +257,7 @@ static void cmd_gui(const char *args)
     }
     if (!mouse_present())
         kprintf("gui: no mouse found - the desktop needs one\n");
-    if (wm_run() != 0) {
+    if (wm_run(NULL) != 0) {
         kprintf("gui: not enough memory for the desktop\n");
         return;
     }
@@ -266,6 +266,14 @@ static void cmd_gui(const char *args)
     case EXIT_SHUTDOWN: power_off();        /* fall through */
     default:            kprintf("back in the terminal. 'gui' returns to the desktop.\n");
     }
+}
+
+/* Day 40: boot straight into the desktop ("gui" on the kernel command
+ * line - a GRUB menu entry, or make run-gui). */
+void gfx_boot_desktop(void)
+{
+    kprintf("starting the desktop (kernel command line: gui)...\n");
+    cmd_gui("");
 }
 
 static const struct command cmds[] = {

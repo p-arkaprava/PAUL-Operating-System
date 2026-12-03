@@ -76,7 +76,9 @@ struct window *wm_window_at(int i);               /* 0 = bottom         */
 void           wm_mouse_pos(const struct window *w, int *x, int *y); /* content coords */
 uint64_t       wm_frame_count(void);
 void           wm_quit(void);                     /* leave the desktop  */
-int            wm_run(void);                      /* the desktop; 0 = ok */
+/* The desktop; 0 = ok. `startup` (may be NULL) runs once the desktop is
+ * ready, e.g. to open a first window. */
+int            wm_run(void (*startup)(void));
 int            wm_running(void);
 unsigned       wm_cpu_load(void);                 /* % busy, last 0.5 s */
 

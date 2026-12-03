@@ -500,6 +500,8 @@ void monitor_run(const struct multiboot_info *mbi)
     console_log_boot_done();
     shell_fs_init();
     splash_welcome();
+    if (cmdline_has(multiboot_cmdline(mbi), "gui"))
+        gfx_boot_desktop();                      /* Day 40 */
     for (;;) {
         shell_prompt_path(where, sizeof where);
         ksnprintf(prompt, sizeof prompt, PROMPT_FMT, where);
