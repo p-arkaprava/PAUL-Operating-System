@@ -1,8 +1,11 @@
 /* src/kernel/monitor.c - the kernel monitor: a tiny command loop.
  *
- * Not yet a real shell (that is Days 29-30): commands are C functions
- * inside the kernel, and everything runs in ring 0. But it is the first
- * time Paul OS WAITS for a person and REACTS - an interactive system.
+ * Not yet a real shell: commands are C functions inside the kernel, and
+ * everything runs in ring 0. But it is the first time Paul OS WAITS for a
+ * person and REACTS - an interactive system.
+ *
+ * Week 5: colours (Day 29), line editing and history (Day 30), files
+ * (Day 31), more commands (Day 32).
  */
 #include <stdint.h>
 #include "cmdline.h"
@@ -20,6 +23,8 @@
 #include "paging.h"
 #include "pmm.h"
 #include "readline.h"
+#include "splash.h"
+#include "theme.h"
 #include "string.h"
 #include "timer.h"
 #include "vga.h"
@@ -30,6 +35,9 @@ struct command {
     const char *help;
     void      (*fn)(const char *args);
 };
+
+/* paul@os >   (0xAF is the CP437 "double right angle" character) */
+#define PROMPT "\033[92mpaul\033[90m@\033[96mos \033[93m\xAF\033[0m "
 
 static void cmd_help(const char *args);
 static const struct multiboot_info *boot_info;
@@ -205,6 +213,69 @@ static void cmd_free(const char *args)
     kprintf("freed %#x\n", (unsigned)a);
 }
 
+/* ---- Day 29: colours ------------------------------------------------ */
+static const char *const color_names[16] = {
+    "black", "blue", "green", "cyan", "red", "magenta", "brown", "lightgrey",
+    "darkgrey", "lightblue", "lightgreen", "lightcyan", "lightred",
+    "lightmagenta", "yellow", "white",
+};
+
+static void cmd_theme(const char *args)
+{
+    if (*args) {
+        if (theme_set(args) != 0) {
+            kprintf("no theme called '%s'\n", args);
+            return;
+        }
+        kprintf("theme \033[95m%s\033[0m: %s\n", theme_current()->name,
+                theme_current()->description);
+        return;
+    }
+    kprintf("themes (use: theme <name>):\n");
+    for (unsigned i = 0; i < theme_count(); i++) {
+        const struct theme *t = theme_get(i);
+        kprintf("  %s %-10s\033[0m %s\n",
+                t == theme_current() ? "\033[93m\x10" : " ", t->name, t->description);
+    }
+}
+
+/* Every colour as a swatch, with its number, name and the RGB value the
+ * DAC really holds right now (read back from the hardware). */
+static void cmd_colors(const char *args)
+{
+    (void)args;
+    uint8_t saved = vga_get_color();
+    for (unsigned i = 0; i < 16; i++) {
+        uint8_t r, g, b;
+        vga_get_rgb((uint8_t)i, &r, &g, &b);
+        kprintf("  %2u ", i);
+        vga_set_color(VGA_COLOR_BLACK, (uint8_t)i);
+        kputs("      ");
+        vga_set_attr(saved);
+        kputc(' ');
+        /* the name in its own colour, unless that is the background */
+        vga_set_color(i == (unsigned)(saved >> 4) ? (saved & 0x0F) : (uint8_t)i,
+                      saved >> 4);
+        kprintf("%-13s", color_names[i]);
+        vga_set_attr(saved);
+        kprintf(" #%02x%02x%02x%s", r, g, b, i % 2 ? "\n" : "   ");
+    }
+    kprintf("theme '%s'. The same numbers, other RGB values: try 'theme amber'.\n",
+            theme_current()->name);
+}
+
+static void cmd_dmesg(const char *args)
+{
+    (void)args;
+    console_dmesg();
+}
+
+static void cmd_logo(const char *args)
+{
+    (void)args;
+    splash_welcome();
+}
+
 static void cmd_reboot(const char *args)
 {
     (void)args;
@@ -229,6 +300,10 @@ static const struct command commands[] = {
     { "heap",   "list kernel heap blocks",               cmd_heap   },
     { "alloc",  "kmalloc N bytes and print the pointer", cmd_alloc  },
     { "free",   "kfree an address from 'alloc'",         cmd_free   },
+    { "theme",  "colour theme: theme [name]",            cmd_theme  },
+    { "colors", "show the 16 colours and their RGB",     cmd_colors },
+    { "dmesg",  "show the kernel log again",             cmd_dmesg  },
+    { "logo",   "the welcome screen",                    cmd_logo   },
     { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
 #define NCOMMANDS (sizeof commands / sizeof commands[0])
@@ -237,7 +312,7 @@ static void cmd_help(const char *args)
 {
     (void)args;
     for (unsigned i = 0; i < NCOMMANDS; i++)
-        kprintf("  %-9s %s\n", commands[i].name, commands[i].help);
+        kprintf("  \033[96m%-9s\033[0m %s\n", commands[i].name, commands[i].help);
 }
 
 /* Split "sleep 500" into the command word and the rest ("500"). */
@@ -269,10 +344,9 @@ void monitor_run(const struct multiboot_info *mbi)
     char line[128];
 
     boot_info = mbi;
-    kprintf("Kernel monitor. Type 'help'. Input: PS/2 keyboard%s.\n",
-            console_has_serial() ? " or this terminal (serial)" : "");
+    splash_welcome();
     for (;;) {
-        if (kreadline("paul> ", line, sizeof line) >= 0)
+        if (kreadline(PROMPT, line, sizeof line) >= 0)
             run(line);
     }
 }

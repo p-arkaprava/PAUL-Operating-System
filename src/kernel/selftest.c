@@ -25,6 +25,8 @@
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "theme.h"
+#include "vga.h"
 #include "vmm.h"
 
 extern char kernel_start[], kernel_end[];
@@ -402,6 +404,36 @@ static void test_cpu_state(void)
           esp <= (uint32_t)(uintptr_t)stack_top);
 }
 
+/* Day 29: the palette really is in the hardware. */
+static uint8_t ac_read(uint8_t index)
+{
+    (void)inb(0x3DA);                            /* flip-flop -> "index" */
+    outb(0x3C0, index | 0x20);                   /* keep the video on    */
+    uint8_t v = inb(0x3C1);
+    (void)inb(0x3DA);
+    return v;
+}
+
+static void test_display(void)
+{
+    uint8_t r, g, b;
+    CHECK(ac_read(6) == 6 && ac_read(15) == 15); /* identity: colour i = DAC i */
+    CHECK(!(ac_read(0x10) & 0x08));              /* blink off: 16 backgrounds  */
+
+    const struct theme *before = theme_current();
+    CHECK(theme_set("classic") == 0);
+    vga_get_rgb(VGA_COLOR_BLUE, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b == 0xA8);        /* 0xAA keeps its top 6 bits */
+    vga_get_rgb(VGA_COLOR_BROWN, &r, &g, &b);
+    CHECK(r == 0xA8 && g == 0x54 && b == 0);
+    CHECK(theme_set("no-such-theme") == -1);
+    CHECK(theme_current() == theme_find("classic"));
+    CHECK(theme_set(before->name) == 0);
+    CHECK(theme_count() >= 8 && theme_get(theme_count()) == 0);
+
+    CHECK(console_log_bytes() > 100);            /* the boot log was kept */
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -428,6 +460,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_vmm();
     test_heap();
     test_cpu_state();
+    test_display();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);
