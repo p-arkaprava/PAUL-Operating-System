@@ -185,6 +185,34 @@ int main(void)
     CHECK(ch(79, 24) == '*');
     CHECK(vga_top_row() == 1);
 
+    /* ---- Day 30: scrollback ------------------------------------------ */
+    vga_clear();
+    unsigned saved_before = vga_scrollback_lines();
+    for (int i = 0; i < 60; i++) {               /* lines "L00".."L59"   */
+        char line[8] = { 'L', (char)('0' + i / 10), (char)('0' + i % 10), '\n', 0 };
+        vga_write(line);
+    }
+    /* rows 1..24 show 24 rows: L37..L59 and the empty last row */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7');
+    CHECK(vga_scrollback_lines() > saved_before);
+    uint16_t live_cell = vga_read_cell(1, 24 - 1);
+    vga_scrollback(10);                          /* look 10 lines back   */
+    CHECK(ch(1, 1) == '2' && ch(2, 1) == '7');   /* now L27 is on top    */
+    CHECK(ch(0, 1) == 'L' && ch(0, 24) == 'L');  /* rows L27..L50        */
+    CHECK(ch(1, 24) == '5' && ch(2, 24) == '0');
+    CHECK(ch(VGA_WIDTH - 2, 1) == '0');          /* " scrollback -10 "   */
+    vga_scrollback(-4);
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '1');   /* L31                  */
+    vga_scrollback(-100);                        /* clamped: live again  */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7' && vga_read_cell(1, 23) == live_cell);
+    vga_scrollback(5);
+    vga_write("Z");                              /* output: back to live */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7' && ch(0, 24) == 'Z');
+    vga_scrollback(100000);                      /* clamped to the ring  */
+    CHECK(ch(0, 24) != 'Z');                     /* we really moved back */
+    vga_scrollback(-100000);
+    CHECK(ch(0, 24) == 'Z');
+
     printf("vga: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

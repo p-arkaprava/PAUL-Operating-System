@@ -12,8 +12,9 @@
  *     ANSI codes, so the terminal shows the same colours as the screen
  *   - characters 0x80-0xFF are code page 437 (box lines, blocks) on VGA;
  *     on serial they are sent as UTF-8 so Linux shows the same symbol
- *   - every byte printed is also kept in a 16 KiB ring: the KERNEL LOG,
- *     read back with the `dmesg` command
+ *   - everything printed during boot, and every klog() line after it, is
+ *     also kept in a 16 KiB ring: the KERNEL LOG, read back with `dmesg`.
+ *     (Like Linux: dmesg holds kernel messages, not your shell session.)
  */
 #include "console.h"
 #include "format.h"
@@ -27,22 +28,34 @@ static enum log_level min_level = LOG_DEBUG;
 #define LOG_SIZE 16384
 static char     log_ring[LOG_SIZE];
 static uint32_t log_written;          /* total bytes ever written        */
-static int      log_paused;           /* 1 while dmesg replays the log   */
+static int      log_capture = 1;      /* boot: everything; later: klog   */
+static int      log_in_escape;        /* ANSI codes are not stored       */
 
 static void log_byte(char c)
 {
-    if (!log_paused)
-        log_ring[log_written++ % LOG_SIZE] = c;
+    if (!log_capture)
+        return;
+    if (c == '\033' || log_in_escape) {
+        log_in_escape = !(c >= 0x40 && c <= 0x7E && c != '[');
+        return;
+    }
+    log_ring[log_written++ % LOG_SIZE] = c;
+}
+
+void console_log_boot_done(void)
+{
+    log_capture = 0;
 }
 
 void console_dmesg(void)
 {
     uint32_t start = log_written > LOG_SIZE ? log_written - LOG_SIZE : 0;
     uint32_t end = log_written;
-    log_paused = 1;
+    int was = log_capture;
+    log_capture = 0;                  /* don't log the replay itself */
     for (uint32_t i = start; i < end; i++)
         kputc(log_ring[i % LOG_SIZE]);
-    log_paused = 0;
+    log_capture = was;
 }
 
 uint32_t console_log_bytes(void)
@@ -190,6 +203,8 @@ void klog(enum log_level level, const char *fmt, ...)
         return;
 
     uint8_t saved = vga_get_color();
+    int was = log_capture;
+    log_capture = 1;                  /* klog lines always reach dmesg */
 
     kputc('[');
     vga_set_color(level_style[level].vga_fg, saved >> 4);
@@ -202,4 +217,5 @@ void klog(enum log_level level, const char *fmt, ...)
     kvprintf(fmt, ap);
     va_end(ap);
     kputc('\n');
+    log_capture = was;
 }

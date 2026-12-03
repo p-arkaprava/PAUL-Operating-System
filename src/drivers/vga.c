@@ -17,6 +17,10 @@
  *     table of real RGB values we can reprogram (themes)
  *   - 16 background colours (the blink bit is turned off) and
  *     box drawing with code page 437 line characters
+ * New in Week 5 (Day 30):
+ *   - SCROLLBACK: every line that scrolls off the top is copied into a
+ *     ring of 200 lines; PgUp/PgDn show them again. The screen is the
+ *     only place text lives, so whatever we don't save is gone.
  *
  * Screen memory: 80x25 cells of 16 bits each, starting at physical 0xB8000.
  *     bits 0-7   : character (code page 437)
@@ -86,9 +90,27 @@ static void cursor_update(void)
     outb(CRTC_DATA, (uint8_t)(pos >> 8));
 }
 
+/* ---- scrollback (Day 30) -------------------------------------------- */
+#define SB_LINES 200
+static uint16_t sb_ring[SB_LINES][VGA_WIDTH];
+static unsigned sb_count;              /* lines saved (at most SB_LINES)   */
+static unsigned sb_next;               /* ring slot for the next line      */
+static unsigned sb_view;               /* lines scrolled back; 0 = live    */
+static uint16_t sb_live[VGA_HEIGHT][VGA_WIDTH];   /* the live screen, saved */
+
+static void sb_save_line(size_t row)
+{
+    for (size_t x = 0; x < VGA_WIDTH; x++)
+        sb_ring[sb_next][x] = VGA_MEMORY[row * VGA_WIDTH + x];
+    sb_next = (sb_next + 1) % SB_LINES;
+    if (sb_count < SB_LINES)
+        sb_count++;
+}
+
 /* ---- scrolling ---------------------------------------------------- */
 static void scroll_up(void)
 {
+    sb_save_line(top_row);
     /* Move rows 1..24 up to rows 0..23. A plain loop (not memmove)
      * because VGA_MEMORY is volatile: every access must really happen,
      * and memmove's prototype would force us to cast volatile away. */
@@ -112,6 +134,7 @@ static void newline(void)
 /* ---- public API ----------------------------------------------------- */
 void vga_clear(void)
 {
+    vga_scrollback(-(int)sb_view);           /* back to the live screen first */
     for (size_t i = top_row * VGA_WIDTH; i < VGA_WIDTH * VGA_HEIGHT; i++)
         VGA_MEMORY[i] = make_cell(' ', cur_attr);
     cur_row = top_row;
@@ -270,6 +293,8 @@ static int ansi_feed(char c)
 
 void vga_putc(char c)
 {
+    if (sb_view)                     /* new output: jump back to live */
+        vga_scrollback(-(int)sb_view);
     if (ansi_feed(c))
         return;
     switch (c) {
@@ -363,6 +388,54 @@ uint16_t vga_read_cell(size_t col, size_t row)
 size_t vga_top_row(void)
 {
     return top_row;
+}
+
+/* Show the screen `lines` further back (negative: forward). Picture all
+ * saved lines followed by the live rows as one long list; the screen is
+ * a window onto its last rows, moved up by sb_view. */
+void vga_scrollback(int lines)
+{
+    long v = (long)sb_view + lines;
+    if (v < 0) v = 0;
+    if (v > (long)sb_count) v = (long)sb_count;
+    if ((unsigned)v == sb_view)
+        return;
+
+    size_t rows = VGA_HEIGHT - top_row;
+    if (sb_view == 0)                              /* leaving live: save it */
+        for (size_t y = 0; y < rows; y++)
+            for (size_t x = 0; x < VGA_WIDTH; x++)
+                sb_live[y][x] = VGA_MEMORY[(top_row + y) * VGA_WIDTH + x];
+    sb_view = (unsigned)v;
+
+    unsigned oldest = (sb_next + SB_LINES - sb_count) % SB_LINES;
+    for (size_t y = 0; y < rows; y++) {
+        size_t line = sb_count - sb_view + y;      /* index in the long list */
+        const uint16_t *src = line < sb_count
+            ? sb_ring[(oldest + line) % SB_LINES]
+            : sb_live[line - sb_count];
+        for (size_t x = 0; x < VGA_WIDTH; x++)
+            VGA_MEMORY[(top_row + y) * VGA_WIDTH + x] = src[x];
+    }
+    if (sb_view) {                                 /* a marker, top right */
+        char tag[24] = " scrollback -";
+        unsigned n = sb_view, i = 13, k;
+        char digits[8];
+        for (k = 0; n || k == 0; n /= 10)
+            digits[k++] = (char)('0' + n % 10);
+        while (k)
+            tag[i++] = digits[--k];
+        tag[i++] = ' ';
+        tag[i] = '\0';
+        vga_write_at(VGA_WIDTH - i, top_row, tag,
+                     make_attr(VGA_COLOR_BLACK, VGA_COLOR_YELLOW));
+    }
+    cursor_update();
+}
+
+unsigned vga_scrollback_lines(void)
+{
+    return sb_count;
 }
 
 /* ---- drawing with characters (Day 29) ------------------------------- */

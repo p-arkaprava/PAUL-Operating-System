@@ -179,6 +179,10 @@ $(BUILD)/host/test_heap: tests/host/test_heap.c $(SRC)/mm/heap.c $(SRC)/include/
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_lineedit: tests/host/test_lineedit.c $(SRC)/lib/lineedit.c $(SRC)/include/lineedit.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

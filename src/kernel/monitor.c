@@ -41,6 +41,7 @@ struct command {
 
 static void cmd_help(const char *args);
 static const struct multiboot_info *boot_info;
+static struct history history;           /* Day 30 */
 
 static void cmd_uptime(const char *args)
 {
@@ -276,6 +277,15 @@ static void cmd_logo(const char *args)
     splash_welcome();
 }
 
+/* ---- Day 30: history -------------------------------------------------- */
+static void cmd_history(const char *args)
+{
+    (void)args;
+    unsigned first = hist_first_number(&history);
+    for (unsigned n = first; n <= history.added; n++)
+        kprintf("  \033[90m%4u\033[0m  %s\n", n, hist_number(&history, n));
+}
+
 static void cmd_reboot(const char *args)
 {
     (void)args;
@@ -304,6 +314,7 @@ static const struct command commands[] = {
     { "colors", "show the 16 colours and their RGB",     cmd_colors },
     { "dmesg",  "show the kernel log again",             cmd_dmesg  },
     { "logo",   "the welcome screen",                    cmd_logo   },
+    { "history", "commands you typed (!! and !n repeat)", cmd_history },
     { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
 #define NCOMMANDS (sizeof commands / sizeof commands[0])
@@ -339,14 +350,54 @@ static void run(char *line)
     kprintf("unknown command '%s' (try 'help')\n", line);
 }
 
+/* Tab completion source for the first word: the command names. */
+static const char *command_names(unsigned i, void *ctx)
+{
+    (void)ctx;
+    return i < NCOMMANDS ? commands[i].name : NULL;
+}
+
+/* "!!" = the previous command, "!12" = command number 12 (see `history`).
+ * Returns 0 if the line was not a history reference, -1 if it was a bad
+ * one. The expanded line replaces the "!" entry in the history, as in bash. */
+static int expand_history(char *line, size_t size)
+{
+    if (line[0] != '!')
+        return 0;
+    const char *found = NULL;
+    if (line[1] == '!') {
+        found = hist_back(&history, 1);          /* 0 is the "!!" itself */
+    } else {
+        unsigned n = 0;
+        for (const char *p = line + 1; *p >= '0' && *p <= '9'; p++)
+            n = n * 10 + (unsigned)(*p - '0');
+        found = hist_number(&history, n);
+    }
+    if (!found || found[0] == '!') {
+        kprintf("%s: event not found\n", line);
+        return -1;
+    }
+    strncpy(line, found, size - 1);
+    line[size - 1] = '\0';
+    kprintf("\033[90m%s\033[0m\n", line);       /* show what will run */
+    history.added--;                              /* replace the "!" line */
+    hist_add(&history, line);
+    return 1;
+}
+
 void monitor_run(const struct multiboot_info *mbi)
 {
-    char line[128];
+    char line[HIST_LEN];
+    const struct rl_config rl = { &history, command_names, NULL, NULL };
 
     boot_info = mbi;
+    console_log_boot_done();
     splash_welcome();
     for (;;) {
-        if (kreadline(PROMPT, line, sizeof line) >= 0)
-            run(line);
+        if (kreadline_ex(PROMPT, line, sizeof line, &rl) < 0)
+            continue;
+        if (expand_history(line, sizeof line) < 0)
+            continue;
+        run(line);
     }
 }

@@ -28,6 +28,7 @@ int  kvprintf(const char *fmt, va_list ap);
 
 void     console_dmesg(void);        /* replay the kernel log (dmesg)  */
 uint32_t console_log_bytes(void);    /* bytes logged since boot        */
+void     console_log_boot_done(void);/* from now on, only klog is kept  */
 
 void klog(enum log_level level, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 void klog_set_min_level(enum log_level level);

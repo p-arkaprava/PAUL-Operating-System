@@ -58,6 +58,11 @@ void     vga_fill(size_t col, size_t row, size_t w, size_t h, char c, uint8_t at
 void     vga_box(size_t col, size_t row, size_t w, size_t h, uint8_t attr, int dbl);
 size_t   vga_top_row(void);                    /* 0, or 1 with a status line  */
 
+/* Week 5 (Day 30): scrollback. +n looks n lines further back, -n forward;
+ * any new output returns to the live screen. */
+void     vga_scrollback(int lines);
+unsigned vga_scrollback_lines(void);           /* lines saved so far          */
+
 /* Week 5 (Day 29): the colour palette. Each of the 16 text colours is an
  * index into the VGA DAC, which holds the real RGB value (6 bits each).
  * r, g, b are 0-255 here and get scaled down to 0-63. */
