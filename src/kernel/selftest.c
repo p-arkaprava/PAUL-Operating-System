@@ -8,6 +8,12 @@
 #include "console.h"
 #include "cmdline.h"
 #include "cpu.h"
+#include "desktop.h"
+#include "display.h"
+#include "heap.h"
+#include "wm.h"
+#include "mouse.h"
+#include "screen.h"
 #include "format.h"
 #include "fault.h"
 #include "gdt.h"
@@ -177,7 +183,8 @@ static void test_pic(void)
     uint16_t masks = pic_get_masks();
     CHECK(!(masks & (1u << IRQ_CASCADE)));       /* cascade open         */
     CHECK(!(masks & (1u << IRQ_TIMER)));         /* timer unmasked       */
-    CHECK(masks & (1u << IRQ_MOUSE));            /* no mouse driver yet  */
+    CHECK(!(masks & (1u << IRQ_MOUSE)));         /* Day 36: mouse driver */
+    CHECK(masks & (1u << 11));                   /* nothing on IRQ 11    */
 
     /* The timer must really be interrupting us. HLT sleeps until the
      * next interrupt; a few of them must include IRQ0. */
@@ -499,6 +506,127 @@ static void test_options(void)
     CHECK(vga_read_cell(5, 5) == before);
 }
 
+/* Day 34: into graphics mode and back, nothing lost. */
+static void test_graphics(void)
+{
+    CHECK(display_available());
+    if (!display_available())
+        return;
+    const uint8_t *f = display_font();
+    CHECK(f['A' * FONT_H + 5] != 0 && f[' ' * FONT_H + 5] == 0);  /* 'A' has ink */
+
+    vga_put_at(70, 20, 'Z', 0x1E);
+    struct framebuffer fb;
+    CHECK(display_graphics(640, 480, &fb) == 0 && display_is_graphics());
+    CHECK(fb.width == 640 && fb.height == 480 && fb.pitch >= 640);
+    fb.pixels[0] = 0x00123456;
+    fb.pixels[479 * fb.pitch + 639] = 0x00ABCDEF;
+    CHECK(fb.pixels[0] == 0x00123456 && fb.pixels[479 * fb.pitch + 639] == 0x00ABCDEF);
+    uint32_t phys;
+    CHECK(vmm_translate((uint32_t)(uintptr_t)fb.pixels, &phys) == 0 && phys == fb.phys);
+    vga_put_at(71, 20, 'Y', 0x1E);                /* text output: to the shadow */
+    display_text();
+    CHECK(!display_is_graphics());
+    CHECK(vga_read_cell(70, 20) == (uint16_t)('Z' | 0x1E << 8));
+    CHECK(vga_read_cell(71, 20) == (uint16_t)('Y' | 0x1E << 8));
+    CHECK(display_font_intact());                 /* letters still have shapes */
+    CHECK(ac_read(6) == 6 && !(ac_read(0x10) & 0x08));   /* our palette setup too */
+
+    /* Day 35/36: the double-buffered screen and the pointer */
+    CHECK(screen_open(800, 600) == 0);
+    struct canvas *back = screen_back(), *front = screen_front();
+    gfx_fill(back, 0, 0, back->w, back->h, 0x336699);
+    CHECK(gfx_get(front, 400, 300) != 0x336699);        /* not shown yet */
+    screen_present();
+    CHECK(gfx_get(front, 400, 300) == 0x336699);
+    screen_pointer(100, 100, CURSOR_ARROW, 1);
+    CHECK(gfx_get(front, 100, 100) != 0x336699);        /* outline at hot spot */
+    screen_pointer(300, 300, CURSOR_ARROW, 1);
+    CHECK(gfx_get(front, 100, 100) == 0x336699);        /* erased from old spot */
+    screen_close();
+    CHECK(!display_is_graphics() && vga_read_cell(70, 20) == (uint16_t)('Z' | 0x1E << 8));
+
+    CHECK(mouse_present());                             /* QEMU has a PS/2 mouse */
+    mouse_set_bounds(640, 480);
+    int mx, my;
+    uint8_t mb;
+    mouse_position(&mx, &my, &mb);
+    CHECK(mx == 320 && my == 240 && mb == 0);
+}
+
+/* Day 40: the desktop, driven from inside its own loop. A test window's
+ * tick runs one step per frame - like a user who clicks very fast - and
+ * finally quits the desktop. */
+static struct window *probe;
+static int            gui_step, gui_frames_ok;
+
+static int gui_probe_tick(struct window *w, uint64_t now)
+{
+    (void)now;
+    struct window *a, *n1;
+    switch (gui_step++) {
+    case 0:
+        CHECK(wm_focused() == w && wm_window_count() == 1);
+        app_launch(app_find("about"));
+        a = wm_find("about");
+        CHECK(a && wm_focused() == a && wm_window_count() == 2);
+        app_launch(app_find("about"));                 /* one About only:   */
+        CHECK(wm_window_count() == 2);                 /* it is focused     */
+        app_launch(app_find("notepad"));               /* Notepad: many     */
+        app_launch(app_find("notepad"));
+        CHECK(wm_window_count() == 4);
+        n1 = wm_find("notepad");
+        CHECK(n1 && wm_focused() == n1);
+        wm_focus(w);
+        CHECK(wm_focused() == w && wm_window_at(3) == w);   /* top of the stack */
+        a->flags |= WIN_MINIMIZED;                     /* minimized: not focusable */
+        CHECK(wm_focused() == w);
+        wm_focus(a);
+        CHECK(!(a->flags & WIN_MINIMIZED) && wm_focused() == a);
+        wm_close(a);                                   /* deferred to frame end */
+        CHECK(wm_window_count() == 3);
+        break;
+    case 1:
+        CHECK(!wm_find("about") && wm_window_count() == 3);
+        CHECK(app_find("terminal") && app_find("paint") && app_find("settings") && !app_find("x"));
+        gui_frames_ok = wm_frame_count() > 0;
+        app_launch(app_find("sysmon"));
+        app_launch(app_find("calc"));
+        app_launch(app_find("snake"));
+        app_launch(app_find("clock"));
+        app_launch(app_find("files"));
+        app_launch(app_find("paint"));
+        break;
+    case 2:
+        CHECK(wm_window_count() == 9);                 /* all drew one frame */
+        wm_quit();
+        break;
+    }
+    return 1;
+}
+
+static void gui_probe_start(void)
+{
+    probe = wm_open("probe", "self-test", ICON_LOGO, 200, 100);
+    if (probe)
+        probe->tick = gui_probe_tick;
+}
+
+static void test_desktop(void)
+{
+    if (!display_available())
+        return;
+    struct heap_stats before, after;
+    heap_get_stats(&before);
+    gui_step = 0;
+    CHECK(wm_run(gui_probe_start) == 0);
+    CHECK(gui_step == 3 && gui_frames_ok);
+    CHECK(!display_is_graphics() && !wm_running());
+    heap_get_stats(&after);
+    CHECK(after.used_bytes == before.used_bytes);      /* every window freed */
+    CHECK(heap_check() == 0);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -529,6 +657,8 @@ int selftest_run(const struct multiboot_info *mbi)
     test_files();
     test_devices();
     test_options();
+    test_graphics();
+    test_desktop();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

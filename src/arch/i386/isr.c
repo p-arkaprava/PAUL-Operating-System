@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include "console.h"
 #include "cpu.h"
+#include "display.h"
 #include "fault.h"
 #include "io.h"
 #include "isr.h"
@@ -136,6 +137,7 @@ static void explain_error_code(const struct regs *r)
 static void __attribute__((noreturn)) exception_fatal(const struct regs *r)
 {
     cli();
+    display_text();                      /* a crash in graphics mode: show it */
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_RED);
     kprintf("\n *** CPU EXCEPTION %u: %s *** ", (unsigned)r->vector,
             exception_name(r->vector));

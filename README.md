@@ -213,7 +213,9 @@ PaulOS/
 │   ├── drivers/            VGA, serial, PIC, PIT timer, keyboard          (Phase 1–2)
 │   ├── mm/                 physical allocator, virtual memory, heap       (Phase 3)
 │   ├── proc/               processes, scheduler, context switch           (Phase 4)
-│   ├── fs/                 in-memory filesystem                           (Phase 6)
+│   ├── fs/                 in-memory filesystem                           (Week 5)
+│   ├── gui/                graphics library, window manager, desktop      (Week 6)
+│   │   └── apps/           Terminal, Files, Notepad, Paint, Snake, ...    (Week 6)
 │   ├── lib/                kernel libc: string, kprintf                   (Phase 1+)
 │   └── include/            shared headers
 ├── user/                   ← user-space programs and the shell            (Phase 5–6)
@@ -234,6 +236,7 @@ Each folder under `src/` has its own README describing what goes there and which
 | 1 🚧 | 4–7 | Boot via GRUB, "Hello, Paul OS" on screen + serial | Ch 1.2, 2.5, 2.9 |
 | 2 | 8–17 | GDT, IDT, exceptions, timer & keyboard interrupts | Ch 1.2, 1.4, 12.1–12.4 |
 | 3 | 18–30 | Physical page allocator, paging, kernel heap | Ch 9.1–9.4, 9.6, 10.1, 10.8 |
+| 5½ ✅ | W5–6 | Detour: colour shell, files, tools, editor; graphics, mouse, windowed desktop (v0.0.6) | — |
 | 4 | 31–42 | Processes, context switch, round-robin scheduler | Ch 3.1–3.3, 5.1–5.3, 6.1–6.6 |
 | 5 | 43–52 | User mode, system calls, ELF loading | Ch 2.3, 2.5 |
 | 6 | 53–60 | In-memory filesystem + mini shell → **v0.1** 🎉 | Ch 13.1–13.3, 14.1–14.4 |
@@ -251,6 +254,8 @@ make             # assemble boot.asm, compile kernel.c, link paulos.bin, verify 
 make iso         # build paulos.iso (GRUB + kernel) with grub-mkrescue
 make run         # boot the ISO in QEMU: SeaBIOS → GRUB menu → Paul OS
 make run-kernel  # boot the kernel directly with QEMU's built-in Multiboot loader (fastest)
+make run-gui     # boot straight into the graphical desktop (Week 6); or type `gui` in the shell
+make run-sound   # with the PC speaker routed to your speakers (beep, play)
 make debug       # QEMU paused (-s -S) + GDB attached, breakpoint at kernel_main
 make clean       # remove *.o, paulos.bin, paulos.iso, isodir/
 ```
@@ -289,6 +294,15 @@ Week 1 complete. CPU halting.
 ---
 
 ## 6. Changelog
+
+### 3 Dec 2026: Week 6 — A graphical desktop (Days 34–40, tag `v0.0.6`)
+- **Graphics mode** (Day 34): the Bochs/QEMU VGA (PCI `1234:1111`) at 1024x768, 32-bit colour; its linear framebuffer found in PCI BAR0 and mapped with `vmm_map`. Going back to text restores every VGA register and the font (rescued from plane 2 at boot); text printed meanwhile goes to a shadow buffer. Crashes in graphics mode switch back to text first. `gfxtest`.
+- **2D library** (Day 35): clipping everywhere, alpha blending, Bresenham lines, midpoint circles, rounded rectangles, gradients, soft shadows, text from the VGA font, blits; double buffering. `gfxdemo` (50 fps). 52 host checks.
+- **PS/2 mouse** (Day 36): IRQ 12 via the 8042 aux port, scroll wheel (IntelliMouse handshake), a host-tested packet decoder, cursor sprites redrawn without redrawing the scene. `mousetest`.
+- **Window manager + desktop** (Day 37): drag, resize, minimize, maximize, close, focus and z-order, double-click; five wallpapers, procedural icons, taskbar with clock, start menu, right-click menu, toasts, light/dark mode. `gui`.
+- **Apps** (Days 38–39): Terminal (the real shell, in a window), Files, Notepad, System Monitor (TSC-measured CPU load), Paint (flood fill, PPM save), Calculator, Snake, Clock, Settings (wallpaper, accent, dark mode, terminal theme), About.
+- **Integration** (Day 40): `gui` boot option + GRUB entry + `make run-gui`; Shut down / Restart / back to the Terminal from the start menu; a self-test drives the desktop from inside its loop and checks no memory leaks (it found a real bug: ticks walking a stack that reorders).
+- `make check`: 539 host checks + 182 in-kernel checks pass.
 
 ### 3 Dec 2026: Week 5 — The shell grows up (Days 29–33, tag `v0.0.5`)
 - **Colour:** the VGA driver understands ANSI escape codes (the same `\033[92m` bytes a Linux terminal uses), 16 background colours, box drawing. **Themes** reprogram the VGA DAC palette (`theme dracula`, `theme amber`, `colors`), also from the boot line (`theme=paper`). Splash logo, status bar with a wall clock, colours and box characters mirrored to the serial terminal (ANSI + UTF-8). `dmesg` replays the kernel log.

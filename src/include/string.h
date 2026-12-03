@@ -21,5 +21,8 @@ int    strcmp(const char *a, const char *b);
 int    strncmp(const char *a, const char *b, size_t n);
 char  *strncpy(char *restrict dst, const char *restrict src, size_t n);
 char  *strchr(const char *s, int c);
+char  *strrchr(const char *s, int c);           /* the LAST c (Week 6)     */
+char  *strcpy(char *restrict dst, const char *restrict src);
+size_t strcspn(const char *s, const char *reject); /* length before any of reject */
 
 #endif

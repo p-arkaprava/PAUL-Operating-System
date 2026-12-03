@@ -165,8 +165,8 @@ void splash_welcome(void)
     box_row(line);
     box_row("");
     box_row("Try:  \033[92mhelp\033[0m   \033[92mls\033[0m   "
-            "\033[92mcat /readme.txt\033[0m   \033[92mtree /\033[0m   "
-            "\033[92mtheme ocean\033[0m   \033[92mcolors\033[0m");
+            "\033[92mcat /readme.txt\033[0m   \033[92mtheme ocean\033[0m   "
+            "\033[92mcolors\033[0m   \033[95mgui\033[0m \033[90m(desktop)\033[0m");
     box_row("\033[90mTab completes, Up/Down = history, PgUp/PgDn = scroll back\033[0m");
     box_edge('\xC8', '\xBC');
     kputc('\n');

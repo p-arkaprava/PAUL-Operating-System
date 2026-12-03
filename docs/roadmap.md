@@ -81,11 +81,11 @@ Book = *Operating System Concepts*, 10th ed.
 - [x] RAM filesystem + file commands + `>` / `>>` redirection (Day 31)
 - [x] Tools: `calc`, `date`/`cal`, `sysinfo`, PCI scan (`lspci`), PC speaker (Day 32)
 - [x] Full-screen text editor `edit`, boot options `theme=` (Day 33) → **v0.0.5**
-- [ ] Graphics mode via the Bochs/QEMU VGA (BGA), linear framebuffer (Day 34)
-- [ ] 2D drawing library with double buffering (Day 35)
-- [ ] PS/2 mouse driver + cursor (Day 36)
-- [ ] Window manager, desktop, taskbar (Day 37)
-- [ ] Desktop apps (Days 38–39), integration (Day 40) → **v0.0.6**
+- [x] Graphics mode via the Bochs/QEMU VGA (BGA), linear framebuffer (Day 34)
+- [x] 2D drawing library with double buffering (Day 35)
+- [x] PS/2 mouse driver + cursor (Day 36)
+- [x] Window manager, desktop, taskbar (Day 37)
+- [x] Desktop apps (Days 38–39), integration (Day 40) → **v0.0.6**
 
 ---
 
