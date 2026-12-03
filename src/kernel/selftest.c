@@ -9,6 +9,8 @@
 #include "cmdline.h"
 #include "cpu.h"
 #include "display.h"
+#include "mouse.h"
+#include "screen.h"
 #include "format.h"
 #include "fault.h"
 #include "gdt.h"
@@ -178,7 +180,8 @@ static void test_pic(void)
     uint16_t masks = pic_get_masks();
     CHECK(!(masks & (1u << IRQ_CASCADE)));       /* cascade open         */
     CHECK(!(masks & (1u << IRQ_TIMER)));         /* timer unmasked       */
-    CHECK(masks & (1u << IRQ_MOUSE));            /* no mouse driver yet  */
+    CHECK(!(masks & (1u << IRQ_MOUSE)));         /* Day 36: mouse driver */
+    CHECK(masks & (1u << 11));                   /* nothing on IRQ 11    */
 
     /* The timer must really be interrupting us. HLT sleeps until the
      * next interrupt; a few of them must include IRQ0. */
@@ -525,6 +528,27 @@ static void test_graphics(void)
     CHECK(vga_read_cell(71, 20) == (uint16_t)('Y' | 0x1E << 8));
     CHECK(display_font_intact());                 /* letters still have shapes */
     CHECK(ac_read(6) == 6 && !(ac_read(0x10) & 0x08));   /* our palette setup too */
+
+    /* Day 35/36: the double-buffered screen and the pointer */
+    CHECK(screen_open(800, 600) == 0);
+    struct canvas *back = screen_back(), *front = screen_front();
+    gfx_fill(back, 0, 0, back->w, back->h, 0x336699);
+    CHECK(gfx_get(front, 400, 300) != 0x336699);        /* not shown yet */
+    screen_present();
+    CHECK(gfx_get(front, 400, 300) == 0x336699);
+    screen_pointer(100, 100, CURSOR_ARROW, 1);
+    CHECK(gfx_get(front, 100, 100) != 0x336699);        /* outline at hot spot */
+    screen_pointer(300, 300, CURSOR_ARROW, 1);
+    CHECK(gfx_get(front, 100, 100) == 0x336699);        /* erased from old spot */
+    screen_close();
+    CHECK(!display_is_graphics() && vga_read_cell(70, 20) == (uint16_t)('Z' | 0x1E << 8));
+
+    CHECK(mouse_present());                             /* QEMU has a PS/2 mouse */
+    mouse_set_bounds(640, 480);
+    int mx, my;
+    uint8_t mb;
+    mouse_position(&mx, &my, &mb);
+    CHECK(mx == 320 && my == 240 && mb == 0);
 }
 
 static void test_memory(const struct multiboot_info *mbi)

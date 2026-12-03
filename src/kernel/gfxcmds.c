@@ -5,6 +5,7 @@
 #include "format.h"
 #include "gfx.h"
 #include "irqflags.h"
+#include "mouse.h"
 #include "random.h"
 #include "screen.h"
 #include "timer.h"
@@ -163,7 +164,73 @@ static void cmd_gfxdemo(const char *args)
     kprintf("gfxdemo: last measured %u frames per second\n", fps);
 }
 
+/* Day 36: the mouse. Drag to draw, right button picks a new colour,
+ * wheel changes the brush, any key leaves. */
+static void cmd_mousetest(const char *args)
+{
+    (void)args;
+    if (!mouse_present()) {
+        kprintf("mousetest: no PS/2 mouse\n");
+        return;
+    }
+    if (!display_available() || screen_open(1024, 768) != 0) {
+        kprintf("mousetest: graphics not available\n");
+        return;
+    }
+    static const uint32_t colors[] = { 0xFF6B6B, 0xFFD866, 0x7EE08A, 0x5FD7E8,
+                                       0x6C9EF8, 0xD58CFF, 0x202020 };
+    struct canvas *c = screen_back();
+    int color = 0, brush = 4, last_x = -1, last_y = -1;
+    mouse_set_bounds(c->w, c->h);
+    mouse_flush();
+
+    gfx_fill(c, 0, 0, c->w, c->h, RGB(250, 248, 240));
+    for (int dirty = 1; input_trygetc() < 0; sti_hlt()) {
+        struct mouse_event ev;
+        int moved = 0;
+        while (mouse_poll(&ev)) {
+            moved = 1;
+            if (ev.pressed & MOUSE_RIGHT)
+                color = (color + 1) % 7, dirty = 1;
+            if (ev.wheel)
+                brush = brush - ev.wheel < 1 ? 1 : brush - ev.wheel > 30 ? 30 : brush - ev.wheel,
+                dirty = 1;
+            if (ev.buttons & MOUSE_LEFT) {
+                if (last_x < 0)
+                    gfx_fill_circle(c, ev.x, ev.y, brush, colors[color]);
+                else
+                    gfx_thick_line(c, last_x, last_y, ev.x, ev.y, brush * 2, colors[color]);
+                last_x = ev.x;
+                last_y = ev.y;
+                dirty = 1;
+            } else {
+                last_x = -1;
+            }
+        }
+        if (dirty) {
+            char line[128];
+            gfx_fill(c, 0, 0, c->w, 28, RGB(43, 76, 158));
+            ksnprintf(line, sizeof line, "Mouse test  |  left: draw   right: colour   "
+                      "wheel: brush (%d)   any key: quit  |  %u packets%s", brush,
+                      (unsigned)mouse_packet_count(), mouse_has_wheel() ? "" : "  (no wheel)");
+            gfx_text(c, 10, 6, line, 0xFFFFFF);
+            gfx_fill_circle(c, c->w - 20, 14, 8, colors[color]);
+            screen_present();
+            dirty = 0;
+        }
+        if (moved) {
+            int x, y;
+            uint8_t b;
+            mouse_position(&x, &y, &b);
+            screen_pointer(x, y, b & MOUSE_LEFT ? CURSOR_MOVE : CURSOR_ARROW, 1);
+        }
+    }
+    screen_close();
+    kprintf("mousetest: %u packets received\n", (unsigned)mouse_packet_count());
+}
+
 static const struct command cmds[] = {
+    { "mousetest", "draw with the mouse (graphics mode)", cmd_mousetest },
     { "gfxtest", "switch to 1024x768 graphics and back",  cmd_gfxtest },
     { "gfxdemo", "animated double-buffered drawing demo", cmd_gfxdemo },
 };

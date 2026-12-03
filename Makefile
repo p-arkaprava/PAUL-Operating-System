@@ -200,6 +200,10 @@ $(BUILD)/host/test_gfx: tests/host/test_gfx.c $(SRC)/gui/gfx.c $(SRC)/include/gf
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_mouse: tests/host/test_mouse.c $(SRC)/lib/mousepkt.c $(SRC)/include/mouse.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

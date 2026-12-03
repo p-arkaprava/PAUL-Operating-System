@@ -16,6 +16,7 @@
 #include "cpu.h"
 #include "demos.h"
 #include "display.h"
+#include "mouse.h"
 #include "gdt.h"
 #include "heap.h"
 #include "idt.h"
@@ -101,6 +102,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     klog(LOG_OK, "PIC remapped: IRQ 0-15 -> vectors 32-47");
     timer_init(TIMER_HZ);
     kbd_init();
+    mouse_init();
     serial_enable_rx_irq();
     sti();
     klog(LOG_OK, "interrupts ON");
