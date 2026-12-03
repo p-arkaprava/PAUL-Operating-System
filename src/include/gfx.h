@@ -67,6 +67,7 @@ int  gfx_text(struct canvas *c, int x, int y, const char *s, uint32_t color);   
 int  gfx_text_bold(struct canvas *c, int x, int y, const char *s, uint32_t color);
 int  gfx_text_scaled(struct canvas *c, int x, int y, const char *s, uint32_t color, int scale);
 int  gfx_text_width(const char *s);
+void gfx_char(struct canvas *c, int x, int y, unsigned char ch, uint32_t color);
 
 /* copy a whole canvas (or a part of one) onto another */
 void gfx_blit(struct canvas *dst, int x, int y, const struct canvas *src);

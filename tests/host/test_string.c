@@ -70,6 +70,14 @@ int main(void)
     CHECK(strchr(s, 'q') == NULL);
     CHECK(strchr(s, '\0') == s + 6);            /* the terminator counts */
 
+    /* Week 6: strrchr, strcpy, strcspn */
+    CHECK(strrchr("/a/b/c.txt", '/') != NULL && strcmp(strrchr("/a/b/c.txt", '/'), "/c.txt") == 0);
+    CHECK(strrchr("abc", 'z') == NULL);
+    CHECK(*strrchr("abc", '\0') == '\0');
+    char cp[8];
+    CHECK(strcpy(cp, "hey") == cp && strcmp(cp, "hey") == 0);
+    CHECK(strcspn("edit file", " ") == 4 && strcspn("ls", " ") == 2 && strcspn("", "x") == 0);
+
     printf("string: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

@@ -470,6 +470,26 @@ static int expand_history(char *line, size_t size)
     return 1;
 }
 
+void monitor_prompt(char *buf, size_t size)
+{
+    char where[48];
+    shell_prompt_path(where, sizeof where);
+    ksnprintf(buf, size, PROMPT_FMT, where);
+}
+
+void monitor_exec(char *line, size_t size)
+{
+    hist_add(&history, line);
+    if (expand_history(line, size) < 0)
+        return;
+    run(line);
+}
+
+const char *monitor_history(unsigned back)
+{
+    return hist_back(&history, back - 1);
+}
+
 void monitor_run(const struct multiboot_info *mbi)
 {
     char line[HIST_LEN], prompt[96], where[48];

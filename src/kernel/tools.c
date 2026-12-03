@@ -6,6 +6,7 @@
 #include "console.h"
 #include "cpu.h"
 #include "datetime.h"
+#include "display.h"
 #include "format.h"
 #include "heap.h"
 #include "pci.h"
@@ -168,7 +169,12 @@ static void cmd_sysinfo(const char *args)
     ksnprintf(l[7], 96, "\033[93mHeap\033[0m     %u KiB, %u blocks in use",
               (unsigned)(hs.heap_bytes / 1024), hs.used_blocks);
     ksnprintf(l[8], 96, "\033[93mFiles\033[0m    %u files, %u dirs in ramfs", fu.files, fu.dirs + 1);
-    ksnprintf(l[9], 96, "\033[93mDisplay\033[0m  VGA text 80x25, theme %s", theme_current()->name);
+    if (display_is_graphics())
+        ksnprintf(l[9], 96, "\033[93mDisplay\033[0m  1024x768x32 desktop, theme %s",
+                  theme_current()->name);
+    else
+        ksnprintf(l[9], 96, "\033[93mDisplay\033[0m  VGA text 80x25, theme %s",
+                  theme_current()->name);
     ksnprintf(l[10], 96, "\033[93mDevices\033[0m  %d on the PCI bus", npci);
     for (int i = 0; i < 11; i++)
         info[i] = l[i];

@@ -5,7 +5,13 @@
 #include "string.h"
 #include "wm.h"
 
+static void notepad_new(void) { notepad_open(NULL); }
+
 const struct app app_list[] = {
+    { "terminal", "Terminal",       "The Paul OS shell",         ICON_TERMINAL, terminal_open, 0 },
+    { "files",    "Files",          "Browse the RAM disk",       ICON_FOLDER,   files_open,    1 },
+    { "notepad",  "Notepad",        "Write and save text",       ICON_NOTEPAD,  notepad_new,   1 },
+    { "sysmon",   "System Monitor", "CPU, memory, interrupts",   ICON_MONITOR,  sysmon_open,   0 },
     { "clock",    "Clock",          "Analog and digital time",   ICON_CLOCK,    clock_open, 0 },
     { "about",    "About",          "This computer, Paul OS",    ICON_ABOUT,    about_open, 0 },
 };

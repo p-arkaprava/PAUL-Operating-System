@@ -12,6 +12,7 @@
  * The STACK is an array of windows, [0] at the bottom; the focused window
  * is the top visible one. Clicking a window moves it to the top. */
 #include "console.h"
+#include "cpu.h"
 #include "desktop.h"
 #include "format.h"
 #include "heap.h"
@@ -49,6 +50,29 @@ static struct {
 } last_click;
 
 static char desktop_target;              /* "the desktop", for double-clicks */
+
+/* CPU load: the share of time NOT spent halted, measured with the TSC
+ * around the HLT at the end of every frame. */
+static uint64_t idle_cycles, window_start;
+static unsigned load_percent;
+
+unsigned wm_cpu_load(void) { return load_percent; }
+
+static void measured_halt(void)
+{
+    uint64_t t0 = rdtsc();
+    sti_hlt();
+    uint64_t t1 = rdtsc();
+    idle_cycles += t1 - t0;
+    if (t1 - window_start >= 500ull * 1000 * cpu_mhz() || cpu_mhz() == 0) {
+        uint64_t total = t1 - window_start;
+        load_percent = total ? (unsigned)(100 - idle_cycles * 100 / total) : 0;
+        if (load_percent > 100)
+            load_percent = 0;
+        window_start = t1;
+        idle_cycles = 0;
+    }
+}
 
 /* ---- the stack ------------------------------------------------------------- */
 static int visible(const struct window *w)
@@ -555,7 +579,7 @@ int wm_run(void)
         }
         screen_pointer(mouse_x, mouse_y, pointer_shape(), 1);
         if (running)
-            sti_hlt();
+            measured_halt();
     }
 
     for (int i = 0; i < count; i++)

@@ -403,6 +403,11 @@ int gfx_text_bold(struct canvas *c, int x, int y, const char *s, uint32_t color)
     return gfx_text(c, x, y, s, color) + 1;
 }
 
+void gfx_char(struct canvas *c, int x, int y, unsigned char ch, uint32_t color)
+{
+    glyph(c, x, y, ch, color, 1);
+}
+
 int gfx_text_width(const char *s)
 {
     int n = 0;

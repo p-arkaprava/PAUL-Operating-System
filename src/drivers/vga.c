@@ -462,6 +462,11 @@ void vga_restore_screen(const uint16_t *buf)
 }
 
 /* ---- graphics mode (Day 34) -------------------------------------------- */
+const volatile uint16_t *vga_cells(void)
+{
+    return vga_mem;
+}
+
 void vga_redirect(uint16_t *shadow)
 {
     if (shadow && vga_mem == VGA_HARDWARE) {

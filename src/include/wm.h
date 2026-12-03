@@ -78,5 +78,6 @@ uint64_t       wm_frame_count(void);
 void           wm_quit(void);                     /* leave the desktop  */
 int            wm_run(void);                      /* the desktop; 0 = ok */
 int            wm_running(void);
+unsigned       wm_cpu_load(void);                 /* % busy, last 0.5 s */
 
 #endif

@@ -73,6 +73,7 @@ void     vga_cursor_visible(int on);
  * screen, e.g. while the display is in graphics mode. NULL = back to the
  * real screen (the shadow's contents are copied onto it). */
 void     vga_redirect(uint16_t *shadow);
+const volatile uint16_t *vga_cells(void);      /* where text goes right now */
 
 /* Week 5 (Day 29): the colour palette. Each of the 16 text colours is an
  * index into the VGA DAC, which holds the real RGB value (6 bits each).
