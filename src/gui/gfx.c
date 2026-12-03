@@ -21,23 +21,66 @@ void canvas_init(struct canvas *c, uint32_t *px, int w, int h, int pitch)
     c->w = w;
     c->h = h;
     c->pitch = pitch;
+    c->bounds.x = c->bounds.y = 0;
+    c->bounds.w = w;
+    c->bounds.h = h;
     gfx_reset_clip(c);
+}
+
+void canvas_sub(struct canvas *sub, const struct canvas *parent, int x, int y, int w, int h)
+{
+    /* (0,0) of the sub-canvas is (x,y) of the parent. px may point
+     * outside the parent's pixels if x or y is negative - that is fine,
+     * because the bounds below keep every access inside them. */
+    sub->px = parent->px + y * parent->pitch + x;
+    sub->w = w;
+    sub->h = h;
+    sub->pitch = parent->pitch;
+    /* the parent's CLIP, moved into our coordinates, cut to w x h */
+    int x0 = parent->clip.x - x, y0 = parent->clip.y - y;
+    int x1 = x0 + parent->clip.w, y1 = y0 + parent->clip.h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > w) x1 = w;
+    if (y1 > h) y1 = h;
+    sub->bounds.x = x0;
+    sub->bounds.y = y0;
+    sub->bounds.w = x1 > x0 ? x1 - x0 : 0;
+    sub->bounds.h = y1 > y0 ? y1 - y0 : 0;
+    sub->clip = sub->bounds;
+}
+
+static const short sin_table[91] = { 0, 18, 36, 54, 71, 89, 107, 125, 143, 160, 178, 195, 213, 230, 248, 265, 282, 299, 316, 333, 350, 367, 384, 400, 416, 433, 449, 465, 481, 496, 512, 527, 543, 558, 573, 587, 602, 616, 630, 644, 658, 672, 685, 698, 711, 724, 737, 749, 761, 773, 784, 796, 807, 818, 828, 839, 849, 859, 868, 878, 887, 896, 904, 912, 920, 928, 935, 943, 949, 956, 962, 968, 974, 979, 984, 989, 994, 998, 1002, 1005, 1008, 1011, 1014, 1016, 1018, 1020, 1022, 1023, 1023, 1024, 1024 };
+
+int gfx_sin(int d)
+{
+    d %= 360;
+    if (d < 0)
+        d += 360;
+    if (d <= 90)  return sin_table[d];
+    if (d <= 180) return sin_table[180 - d];
+    if (d <= 270) return -sin_table[d - 180];
+    return -sin_table[360 - d];
+}
+
+int gfx_cos(int d)
+{
+    return gfx_sin(d + 90);
 }
 
 void gfx_reset_clip(struct canvas *c)
 {
-    c->clip.x = c->clip.y = 0;
-    c->clip.w = c->w;
-    c->clip.h = c->h;
+    c->clip = c->bounds;
 }
 
 void gfx_set_clip(struct canvas *c, int x, int y, int w, int h)
 {
     int x1 = x + w, y1 = y + h;
-    if (x < 0) x = 0;
-    if (y < 0) y = 0;
-    if (x1 > c->w) x1 = c->w;
-    if (y1 > c->h) y1 = c->h;
+    int bx1 = c->bounds.x + c->bounds.w, by1 = c->bounds.y + c->bounds.h;
+    if (x < c->bounds.x) x = c->bounds.x;
+    if (y < c->bounds.y) y = c->bounds.y;
+    if (x1 > bx1) x1 = bx1;
+    if (y1 > by1) y1 = by1;
     c->clip.x = x;
     c->clip.y = y;
     c->clip.w = x1 > x ? x1 - x : 0;
@@ -105,7 +148,8 @@ void gfx_pixel(struct canvas *c, int x, int y, uint32_t color)
 
 uint32_t gfx_get(const struct canvas *c, int x, int y)
 {
-    if (x < 0 || y < 0 || x >= c->w || y >= c->h)
+    if (x < c->bounds.x || y < c->bounds.y || x >= c->bounds.x + c->bounds.w ||
+        y >= c->bounds.y + c->bounds.h)
         return 0;
     return c->px[y * c->pitch + x];
 }
@@ -220,6 +264,19 @@ void gfx_fill_circle(struct canvas *c, int cx, int cy, int r, uint32_t color)
     }
 }
 
+void gfx_fill_circle_alpha(struct canvas *c, int cx, int cy, int r, uint32_t color,
+                           unsigned alpha)
+{
+    int half = r;
+    for (int dy = 0; dy <= r; dy++) {
+        while (half > 0 && half * half + dy * dy > r * r + r)
+            half--;
+        gfx_fill_alpha(c, cx - half, cy + dy, 2 * half + 1, 1, color, alpha);
+        if (dy)
+            gfx_fill_alpha(c, cx - half, cy - dy, 2 * half + 1, 1, color, alpha);
+    }
+}
+
 /* Width of a rounded rectangle's row: full, minus the corner's indent. */
 static int corner_indent(int row, int h, int r)
 {
@@ -261,6 +318,18 @@ void gfx_round_rect_outline(struct canvas *c, int x, int y, int w, int h, int r,
     }
 }
 
+void gfx_round_gradient(struct canvas *c, int x, int y, int w, int h, int r,
+                        uint32_t top, uint32_t bottom)
+{
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    for (int row = 0; row < h; row++) {
+        int in = corner_indent(row, h, r);
+        gfx_hline(c, x + in, y + row, w - 2 * in,
+                  gfx_mix(top, bottom, (unsigned)row, (unsigned)(h > 1 ? h - 1 : 1)));
+    }
+}
+
 void gfx_gradient(struct canvas *c, int x, int y, int w, int h, uint32_t top,
                   uint32_t bottom)
 {
@@ -269,14 +338,22 @@ void gfx_gradient(struct canvas *c, int x, int y, int w, int h, uint32_t top,
                                           (unsigned)(h > 1 ? h - 1 : 1)));
 }
 
-/* A soft shadow: several darkened rings, fainter as they spread out. */
+/* A soft shadow: rings around the box, darkest next to it and fading
+ * outwards, pushed a little down. Only the RING is blended, never the
+ * inside: the window drawn on top covers that anyway, and a full-size
+ * blend per ring would cost millions of pixels per window per frame. */
 void gfx_shadow(struct canvas *c, int x, int y, int w, int h, int size)
 {
-    for (int i = size; i > 0; i--) {
-        unsigned a = (unsigned)(60 / size) * (unsigned)(size - i + 1) / 2;
-        gfx_fill_alpha(c, x - i + size / 2, y - i + size, w + 2 * i - size, h + 2 * i - size,
-                       0x000000, a);
+    y += size / 3;
+    for (int i = 1; i <= size; i++) {
+        unsigned a = (unsigned)(70 * (size - i + 1) / size / 2 + 2);
+        int rx = x - i, ry = y - i, rw = w + 2 * i, rh = h + 2 * i;
+        gfx_fill_alpha(c, rx, ry, rw, 1, 0, a);              /* top    */
+        gfx_fill_alpha(c, rx, ry + rh - 1, rw, 1, 0, a);     /* bottom */
+        gfx_fill_alpha(c, rx, ry + 1, 1, rh - 2, 0, a);      /* left   */
+        gfx_fill_alpha(c, rx + rw - 1, ry + 1, 1, rh - 2, 0, a);
     }
+    gfx_fill_alpha(c, x, y + h - size / 3, w, size / 3, 0, 40); /* below the box */
 }
 
 /* ---- text ------------------------------------------------------------------------ */
@@ -352,6 +429,8 @@ void gfx_copy_rect(struct canvas *dst, const struct canvas *src, int x, int y, i
         return;
     if (x + w > src->w) w = src->w - x;
     if (y + h > src->h) h = src->h - y;
+    if (w <= 0 || h <= 0)
+        return;
     for (int j = 0; j < h; j++)
         copy32(dst->px + (y + j) * dst->pitch + x, src->px + (y + j) * src->pitch + x, w);
 }

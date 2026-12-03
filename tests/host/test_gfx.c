@@ -173,6 +173,37 @@ int main(void)
     gfx_blit(&c, W - 1, H - 1, &src);
     CHECK(gfx_get(&c, W - 1, H - 1) == 0x100 && guard_intact());
 
+    /* trigonometry in integers */
+    CHECK(gfx_sin(0) == 0 && gfx_sin(90) == 1024 && gfx_sin(270) == -1024);
+    CHECK(gfx_cos(0) == 1024 && gfx_cos(180) == -1024 && gfx_cos(90) == 0);
+    CHECK(gfx_sin(30) == 512 && gfx_sin(-30) == -512 && gfx_sin(390) == 512);
+    CHECK(gfx_sin(150) == 512 && gfx_sin(210) == -512);
+
+    /* sub-canvases: own origin, can't escape the parent or their size */
+    reset(&c);
+    struct canvas sub;
+    canvas_sub(&sub, &c, 10, 5, 20, 10);
+    gfx_fill(&sub, 0, 0, 1000, 1000, 0x5A);
+    CHECK(count(0x5A) == 200 && gfx_get(&c, 10, 5) == 0x5A && gfx_get(&c, 29, 14) == 0x5A);
+    CHECK(gfx_get(&c, 30, 5) == 0 && gfx_get(&sub, 0, 0) == 0x5A && gfx_get(&sub, 25, 0) == 0);
+    reset(&c);
+    canvas_sub(&sub, &c, -8, -4, 20, 10);                     /* hangs off top-left */
+    gfx_fill(&sub, 0, 0, 20, 10, 0x5B);
+    CHECK(count(0x5B) == 12 * 6 && guard_intact());
+    gfx_set_clip(&sub, 0, 0, 20, 10);                         /* can't widen it */
+    gfx_reset_clip(&sub);
+    gfx_fill(&sub, -100, -100, 500, 500, 0x5C);
+    CHECK(count(0x5C) == 12 * 6 && guard_intact());
+    reset(&c);
+    canvas_sub(&sub, &c, W - 4, H - 2, 30, 30);               /* hangs off bottom-right */
+    gfx_text(&sub, 0, 0, "abc", 0x5D);
+    CHECK(count(0x5D) == 4 * 2 && guard_intact());
+    gfx_set_clip(&c, 0, 0, 10, 10);                           /* the parent's clip counts */
+    canvas_sub(&sub, &c, 5, 5, 20, 20);
+    gfx_fill(&sub, 0, 0, 20, 20, 0x5E);
+    CHECK(count(0x5E) == 25);
+    gfx_reset_clip(&c);
+
     printf("gfx: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

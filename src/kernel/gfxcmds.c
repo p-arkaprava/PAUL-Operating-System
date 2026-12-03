@@ -2,7 +2,11 @@
 #include <stdint.h>
 #include "console.h"
 #include "display.h"
+#include "desktop.h"
 #include "format.h"
+#include "io.h"
+#include "keyboard.h"
+#include "wm.h"
 #include "gfx.h"
 #include "irqflags.h"
 #include "mouse.h"
@@ -229,7 +233,43 @@ static void cmd_mousetest(const char *args)
     kprintf("mousetest: %u packets received\n", (unsigned)mouse_packet_count());
 }
 
+/* Turn the (virtual) machine off. ACPI does it properly; these are the
+ * shortcuts emulators offer: QEMU, Bochs/older QEMU, VirtualBox. */
+static void __attribute__((noreturn)) power_off(void)
+{
+    kprintf("shutting down...\n");
+    outw(0x604, 0x2000);
+    outw(0xB004, 0x2000);
+    outw(0x4004, 0x3400);
+    vga_set_color(VGA_COLOR_YELLOW, VGA_COLOR_BLACK);
+    kprintf("\n  It is now safe to turn off your computer.\n");
+    for (;;)
+        __asm__ volatile ("cli; hlt");
+}
+
+/* Week 6: the desktop. */
+static void cmd_gui(const char *args)
+{
+    (void)args;
+    if (!display_available()) {
+        kprintf("gui: no BGA graphics card (run Paul OS in QEMU or Bochs)\n");
+        return;
+    }
+    if (!mouse_present())
+        kprintf("gui: no mouse found - the desktop needs one\n");
+    if (wm_run() != 0) {
+        kprintf("gui: not enough memory for the desktop\n");
+        return;
+    }
+    switch (desktop_exit_action()) {
+    case EXIT_REBOOT:   kbd_reboot();       /* neither returns */
+    case EXIT_SHUTDOWN: power_off();        /* fall through */
+    default:            kprintf("back in the terminal. 'gui' returns to the desktop.\n");
+    }
+}
+
 static const struct command cmds[] = {
+    { "gui",     "the graphical desktop (mouse, windows)", cmd_gui },
     { "mousetest", "draw with the mouse (graphics mode)", cmd_mousetest },
     { "gfxtest", "switch to 1024x768 graphics and back",  cmd_gfxtest },
     { "gfxdemo", "animated double-buffered drawing demo", cmd_gfxdemo },

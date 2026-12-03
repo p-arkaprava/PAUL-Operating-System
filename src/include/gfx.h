@@ -18,6 +18,7 @@ struct canvas {
     uint32_t   *px;           /* pixel (x, y) = px[y * pitch + x]    */
     int         w, h, pitch;
     struct rect clip;         /* drawing is limited to this          */
+    struct rect bounds;       /* ...and clip can never leave this    */
 };
 
 #define RGB(r, g, b) ((uint32_t)(r) << 16 | (uint32_t)(g) << 8 | (uint32_t)(b))
@@ -25,6 +26,13 @@ struct canvas {
 void canvas_init(struct canvas *c, uint32_t *px, int w, int h, int pitch);
 void gfx_set_clip(struct canvas *c, int x, int y, int w, int h);  /* intersected with the canvas */
 void gfx_reset_clip(struct canvas *c);
+/* Day 37: a canvas for a part of another one: (0, 0) is (x, y) of the
+ * parent, drawing stays inside the parent's bounds AND the w x h area. */
+void canvas_sub(struct canvas *sub, const struct canvas *parent, int x, int y, int w, int h);
+
+/* Day 37: sine and cosine of whole degrees, times 1024 (no floats). */
+int gfx_sin(int degrees);
+int gfx_cos(int degrees);
 
 /* colour maths */
 uint32_t gfx_blend(uint32_t dst, uint32_t src, unsigned alpha);   /* alpha 0..255 */
@@ -43,8 +51,11 @@ void gfx_line(struct canvas *c, int x0, int y0, int x1, int y1, uint32_t color);
 void gfx_thick_line(struct canvas *c, int x0, int y0, int x1, int y1, int width, uint32_t color);
 void gfx_circle(struct canvas *c, int cx, int cy, int r, uint32_t color);
 void gfx_fill_circle(struct canvas *c, int cx, int cy, int r, uint32_t color);
+void gfx_fill_circle_alpha(struct canvas *c, int cx, int cy, int r, uint32_t color, unsigned alpha);
 void gfx_round_rect(struct canvas *c, int x, int y, int w, int h, int r, uint32_t color);
 void gfx_round_rect_outline(struct canvas *c, int x, int y, int w, int h, int r, uint32_t color);
+void gfx_round_gradient(struct canvas *c, int x, int y, int w, int h, int r,
+                        uint32_t top, uint32_t bottom);
 void gfx_gradient(struct canvas *c, int x, int y, int w, int h, uint32_t top, uint32_t bottom);
 void gfx_shadow(struct canvas *c, int x, int y, int w, int h, int size);  /* soft drop shadow */
 
