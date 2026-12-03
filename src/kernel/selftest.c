@@ -25,6 +25,7 @@
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "ramfs.h"
 #include "theme.h"
 #include "vga.h"
 #include "vmm.h"
@@ -434,6 +435,32 @@ static void test_display(void)
     CHECK(console_log_bytes() > 100);            /* the boot log was kept */
 }
 
+/* Day 31: the filesystem on the REAL kernel heap, and output capture. */
+static void test_files(void)
+{
+    struct heap_stats st0, st;
+    heap_get_stats(&st0);
+
+    fs_init();
+    struct fs_node *r = fs_root(), *f;
+    CHECK(fs_create(r, "a", FS_DIR, NULL) == FS_OK);
+    CHECK(fs_write_file(r, "a/b.txt", "kernel file") == FS_OK);
+    f = fs_lookup(r, "/a/../a/./b.txt");
+    CHECK(f && f->size == 11 && memcmp(f->data, "kernel file", 11) == 0);
+    CHECK((uintptr_t)f >= KHEAP_START);          /* nodes come from kmalloc */
+    CHECK(fs_remove(r, "a") == FS_ENOTEMPTY);
+    CHECK(fs_remove(r, "a/b.txt") == FS_OK && fs_remove(r, "a") == FS_OK);
+    heap_get_stats(&st);
+    CHECK(st.used_blocks == st0.used_blocks);    /* everything given back */
+
+    size_t len;
+    console_capture_begin();
+    kprintf("\033[92mcaptured %d\033[0m", 42);   /* colours are dropped */
+    char *out = console_capture_end(&len);
+    CHECK(out && len == 11 && memcmp(out, "captured 42", 11) == 0);
+    kfree(out);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -461,6 +488,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_heap();
     test_cpu_state();
     test_display();
+    test_files();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

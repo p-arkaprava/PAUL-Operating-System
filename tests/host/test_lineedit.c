@@ -25,6 +25,18 @@ static const char *source(unsigned i, void *ctx)
     return i < 5 ? words[i] : NULL;
 }
 
+/* Returns every candidate in the SAME static buffer. */
+static const char *reusing_source(unsigned i, void *ctx)
+{
+    static const char *const all[] = { "docs/", "tmp/", "readme.txt", NULL };
+    static char shared[16];
+    (void)ctx;
+    if (!all[i])
+        return NULL;
+    strcpy(shared, all[i]);
+    return shared;
+}
+
 int main(void)
 {
     char buf[16];
@@ -111,9 +123,14 @@ int main(void)
     complete("hel", 3, source, NULL, &c);
     CHECK(c.matches == 1 && c.common == 4);
     complete("x", 1, source, NULL, &c);
-    CHECK(c.matches == 0 && c.first == NULL);
+    CHECK(c.matches == 0 && c.first[0] == '\0');
     complete("", 0, source, NULL, &c);         /* everything               */
     CHECK(c.matches == 5 && c.common == 0);
+
+    /* a source that reuses ONE buffer (like the file-name source does):
+     * the first match must survive the later candidates overwriting it */
+    complete("tm", 2, reusing_source, NULL, &c);
+    CHECK(c.matches == 1 && strcmp(c.first, "tmp/") == 0 && c.common == 4);
 
     printf("lineedit: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;

@@ -47,6 +47,13 @@ void statusbar_time_of_day(unsigned *h, unsigned *m, unsigned *s)
     *s = sod % 60;
 }
 
+uint32_t statusbar_seconds(void)
+{
+    unsigned h, m, s;
+    statusbar_time_of_day(&h, &m, &s);
+    return h * 3600u + m * 60u + s;
+}
+
 /* Runs on every timer tick, inside the IRQ0 handler: redraw 10 times a
  * second. vga_write_at writes cells directly, so it never disturbs the
  * text cursor of the code it interrupted. */

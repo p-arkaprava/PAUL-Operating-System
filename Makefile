@@ -183,6 +183,10 @@ $(BUILD)/host/test_lineedit: tests/host/test_lineedit.c $(SRC)/lib/lineedit.c $(
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_ramfs: tests/host/test_ramfs.c $(SRC)/fs/ramfs.c $(SRC)/include/ramfs.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

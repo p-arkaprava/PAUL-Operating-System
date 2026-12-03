@@ -108,6 +108,13 @@ static void do_complete(struct rl *r, const struct rl_config *cfg)
     complete_source src = first ? cfg->first_word : cfg->other_words;
     if (!src)
         return;
+    if (!first && cfg->set_dir) {        /* "docs/ke": complete "ke" in docs/ */
+        size_t slash = r->le.pos;
+        while (slash > ws && r->le.buf[slash - 1] != '/')
+            slash--;
+        cfg->set_dir(r->le.buf + ws, slash - ws, cfg->ctx);
+        ws = slash;
+    }
 
     size_t plen = r->le.pos - ws;
     struct completion c;
@@ -117,8 +124,8 @@ static void do_complete(struct rl *r, const struct rl_config *cfg)
     if (c.common > plen || c.matches == 1) {
         for (size_t i = plen; i < c.common; i++)
             le_insert(&r->le, c.first[i]);
-        if (c.matches == 1)
-            le_insert(&r->le, ' ');
+        if (c.matches == 1 && c.first[c.common - 1] != '/')
+            le_insert(&r->le, ' ');      /* a directory: keep typing the path */
         refresh(r);
         return;
     }

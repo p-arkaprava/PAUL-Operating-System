@@ -143,14 +143,15 @@ void complete(const char *prefix, size_t plen, complete_source src, void *ctx,
 {
     out->matches = 0;
     out->common = 0;
-    out->first = NULL;
+    out->first[0] = '\0';
     const char *c;
     for (unsigned i = 0; (c = src(i, ctx)) != NULL; i++) {
         if (strncmp(c, prefix, plen) != 0)
             continue;
         if (out->matches++ == 0) {
-            out->first = c;
-            out->common = strlen(c);
+            strncpy(out->first, c, COMPLETE_MAX - 1);
+            out->first[COMPLETE_MAX - 1] = '\0';
+            out->common = strlen(out->first);
         } else {                                /* shrink to what they share */
             size_t k = plen;
             while (k < out->common && c[k] == out->first[k])

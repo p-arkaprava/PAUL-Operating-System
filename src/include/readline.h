@@ -11,6 +11,9 @@ struct rl_config {
     complete_source first_word;     /* Tab on the first word (commands)    */
     complete_source other_words;    /* Tab on later words (file names)     */
     void           *ctx;            /* passed to the sources               */
+    /* Called before other_words with the part of the word up to its last
+     * '/' ("docs/" for "docs/ke"), so the source can list that directory. */
+    void          (*set_dir)(const char *dir, size_t len, void *ctx);
 };
 
 /* Print prompt, read a line into buf (always '\0'-terminated).

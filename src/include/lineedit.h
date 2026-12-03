@@ -50,10 +50,14 @@ unsigned    hist_first_number(const struct history *h);
 /* A source of candidates: return the i-th one, or NULL after the last. */
 typedef const char *(*complete_source)(unsigned i, void *ctx);
 
+#define COMPLETE_MAX 64
+
+/* A source may reuse one static buffer for every candidate it returns,
+ * so complete() COPIES the first match instead of keeping the pointer. */
 struct completion {
-    unsigned    matches;     /* how many candidates start with the prefix */
-    size_t      common;      /* length of their longest common prefix     */
-    const char *first;       /* one of them (to copy the common part from) */
+    unsigned matches;            /* how many candidates start with the prefix */
+    size_t   common;             /* length of their longest common prefix     */
+    char     first[COMPLETE_MAX];/* the first match (the common part is here) */
 };
 
 void complete(const char *prefix, size_t plen, complete_source src, void *ctx,

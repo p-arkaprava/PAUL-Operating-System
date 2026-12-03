@@ -17,6 +17,7 @@
  *     (Like Linux: dmesg holds kernel messages, not your shell session.)
  */
 #include "console.h"
+#include "heap.h"
 #include "format.h"
 #include "serial.h"
 #include "vga.h"
@@ -146,8 +147,53 @@ int console_has_serial(void)
     return serial_enabled;
 }
 
+/* ---- output capture (Day 31): how `cmd > file` works ------------------
+ * While capturing, kputc appends to a growing buffer instead of the
+ * screen. The command doesn't know or care: it just prints. That is the
+ * idea behind Unix's "standard output": a program writes to stdout, and
+ * the SHELL decides whether that is the terminal or a file. */
+static char  *cap_buf;
+static size_t cap_len, cap_size;
+static int    capturing, cap_escape;
+
+void console_capture_begin(void)
+{
+    cap_buf = NULL;
+    cap_len = cap_size = 0;
+    cap_escape = 0;
+    capturing = 1;
+}
+
+char *console_capture_end(size_t *len)
+{
+    capturing = 0;
+    *len = cap_len;
+    return cap_buf;                   /* the caller kfree()s it */
+}
+
+static void capture_byte(char c)
+{
+    if (c == '\033' || cap_escape) {  /* colours mean nothing in a file */
+        cap_escape = !(c >= 0x40 && c <= 0x7E && c != '[');
+        return;
+    }
+    if (cap_len == cap_size) {
+        size_t n = cap_size ? cap_size * 2 : 256;
+        char *p = krealloc(cap_buf, n);
+        if (!p)
+            return;                   /* out of memory: drop the byte */
+        cap_buf = p;
+        cap_size = n;
+    }
+    cap_buf[cap_len++] = c;
+}
+
 void kputc(char c)
 {
+    if (capturing) {
+        capture_byte(c);
+        return;
+    }
     log_byte(c);
     vga_putc(c);
     if (serial_enabled)

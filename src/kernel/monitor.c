@@ -23,21 +23,17 @@
 #include "paging.h"
 #include "pmm.h"
 #include "readline.h"
+#include "shell.h"
 #include "splash.h"
 #include "theme.h"
 #include "string.h"
+#include "format.h"
 #include "timer.h"
 #include "vga.h"
 #include "vmm.h"
 
-struct command {
-    const char *name;
-    const char *help;
-    void      (*fn)(const char *args);
-};
-
-/* paul@os >   (0xAF is the CP437 "double right angle" character) */
-#define PROMPT "\033[92mpaul\033[90m@\033[96mos \033[93m\xAF\033[0m "
+/* paul@os ~/docs >   (0xAF is the CP437 "double right angle" character) */
+#define PROMPT_FMT "\033[92mpaul\033[90m@\033[96mos \033[94m%s \033[93m\xAF\033[0m "
 
 static void cmd_help(const char *args);
 static const struct multiboot_info *boot_info;
@@ -127,7 +123,7 @@ static void cmd_heap(const char *args)
 }
 
 /* "1234", "0x1f00" -> number. Returns 0 if the text is not a number. */
-static int parse_number(const char *s, uint32_t *out)
+int parse_number(const char *s, uint32_t *out)
 {
     uint32_t v = 0, base = 10;
     if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
@@ -137,7 +133,7 @@ static int parse_number(const char *s, uint32_t *out)
     if (*s == '\0')
         return 0;
     for (; *s && *s != ' '; s++) {
-        uint32_t d;
+        uint32_t d;   /* (the number ends at a space or the end) */
         if (*s >= '0' && *s <= '9')                    d = (uint32_t)(*s - '0');
         else if (base == 16 && *s >= 'a' && *s <= 'f') d = (uint32_t)(*s - 'a' + 10);
         else if (base == 16 && *s >= 'A' && *s <= 'F') d = (uint32_t)(*s - 'A' + 10);
@@ -293,68 +289,156 @@ static void cmd_reboot(const char *args)
     kbd_reboot();
 }
 
-static const struct command commands[] = {
+static const struct command system_cmds[] = {
     { "help",   "list commands",                         cmd_help   },
+    { "info",   "boot information and CPU",              cmd_info   },
     { "uptime", "time since boot",                       cmd_uptime },
     { "irqs",   "interrupt counters",                    cmd_irqs   },
+    { "tables", "dump a CPU table: tables gdt|idt",      cmd_tables },
+    { "dmesg",  "show the kernel log again",             cmd_dmesg  },
+    { "history", "commands you typed (!! and !n repeat)", cmd_history },
     { "echo",   "print the rest of the line",            cmd_echo   },
     { "sleep",  "sleep N milliseconds (timer test)",     cmd_sleep  },
-    { "clear",  "clear the screen",                      cmd_clear  },
-    { "info",   "boot information and CPU",              cmd_info   },
-    { "tables", "dump a CPU table: tables gdt|idt",      cmd_tables },
-    { "crash",  "run a demo: crash div0 | ud | catch...", cmd_crash  },
     { "showkeys", "print raw scancodes: showkeys [off]", cmd_showkeys },
+    { "crash",  "run a demo: crash div0 | ud | catch...", cmd_crash  },
+    { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
+};
+
+static const struct command memory_cmds[] = {
     { "meminfo", "physical memory and heap usage",       cmd_meminfo },
     { "paging", "list the page directory",               cmd_paging },
     { "translate", "virtual -> physical: translate 0xb8000", cmd_translate },
     { "heap",   "list kernel heap blocks",               cmd_heap   },
     { "alloc",  "kmalloc N bytes and print the pointer", cmd_alloc  },
     { "free",   "kfree an address from 'alloc'",         cmd_free   },
+};
+
+static const struct command display_cmds[] = {
+    { "clear",  "clear the screen",                      cmd_clear  },
     { "theme",  "colour theme: theme [name]",            cmd_theme  },
     { "colors", "show the 16 colours and their RGB",     cmd_colors },
-    { "dmesg",  "show the kernel log again",             cmd_dmesg  },
     { "logo",   "the welcome screen",                    cmd_logo   },
-    { "history", "commands you typed (!! and !n repeat)", cmd_history },
-    { "reboot", "reset the machine (also Ctrl+Alt+Del)", cmd_reboot },
 };
-#define NCOMMANDS (sizeof commands / sizeof commands[0])
+
+#define GROUP(title, t) { title, t, sizeof t / sizeof t[0] }
+static const struct command_group local_groups[] = {
+    GROUP("system", system_cmds),
+    GROUP("memory", memory_cmds),
+    GROUP("display", display_cmds),
+};
+
+static const struct command_group *const groups[] = {
+    &local_groups[0], &local_groups[1], &local_groups[2], &fs_commands,
+};
+#define NGROUPS (sizeof groups / sizeof groups[0])
+
+static const struct command *find_command(const char *name)
+{
+    for (unsigned g = 0; g < NGROUPS; g++)
+        for (unsigned i = 0; i < groups[g]->count; i++)
+            if (strcmp(name, groups[g]->cmds[i].name) == 0)
+                return &groups[g]->cmds[i];
+    return NULL;
+}
 
 static void cmd_help(const char *args)
 {
-    (void)args;
-    for (unsigned i = 0; i < NCOMMANDS; i++)
-        kprintf("  \033[96m%-9s\033[0m %s\n", commands[i].name, commands[i].help);
+    for (unsigned g = 0; g < NGROUPS; g++) {
+        if (*args && strcmp(args, groups[g]->title) != 0)
+            continue;
+        kprintf("\033[93m%s\033[0m\n", groups[g]->title);
+        for (unsigned i = 0; i < groups[g]->count; i++)
+            kprintf("  \033[96m%-9s\033[0m %s\n", groups[g]->cmds[i].name,
+                    groups[g]->cmds[i].help);
+    }
+    if (!*args)
+        kprintf("\033[90m'help <group>' shows one group. Output can go to a file: "
+                "help > help.txt\033[0m\n");
+}
+
+/* Cut the first space-separated word off *rest. */
+char *next_word(char **rest)
+{
+    char *p = *rest;
+    while (*p == ' ')
+        p++;
+    char *word = p;
+    while (*p && *p != ' ')
+        p++;
+    if (*p)
+        *p++ = '\0';
+    while (*p == ' ')
+        p++;
+    *rest = p;
+    return word;
 }
 
 /* Split "sleep 500" into the command word and the rest ("500"). */
+static void dispatch(char *line)
+{
+    char *args = line;
+    char *name = next_word(&args);
+    if (*name == '\0')
+        return;
+    /* trailing spaces would confuse commands that take a path */
+    size_t n = strlen(args);
+    while (n && args[n - 1] == ' ')
+        args[--n] = '\0';
+
+    const struct command *c = find_command(name);
+    if (c)
+        c->fn(args);
+    else
+        kprintf("unknown command '%s' (try 'help')\n", name);
+}
+
+/* "cmd args > file" or ">> file": run cmd with its output captured, then
+ * write (or append) it to the file. */
 static void run(char *line)
 {
-    while (*line == ' ')
-        line++;
-    if (*line == '\0')
+    char *gt = strchr(line, '>');
+    if (!gt) {
+        dispatch(line);
         return;
-
-    char *args = line;
-    while (*args && *args != ' ')
-        args++;
-    if (*args)
-        *args++ = '\0';             /* terminate the command word */
-    while (*args == ' ')
-        args++;
-
-    for (unsigned i = 0; i < NCOMMANDS; i++)
-        if (strcmp(line, commands[i].name) == 0) {
-            commands[i].fn(args);
-            return;
-        }
-    kprintf("unknown command '%s' (try 'help')\n", line);
+    }
+    int append = gt[1] == '>';
+    *gt = '\0';
+    char *target = gt + (append ? 2 : 1);
+    char *name = next_word(&target);
+    if (*name == '\0') {
+        kprintf("syntax: command > file   or   command >> file\n");
+        return;
+    }
+    struct fs_node *f = fs_lookup(shell_cwd(), name);
+    int err = FS_OK;
+    if (!f)
+        err = fs_create(shell_cwd(), name, FS_FILE, &f);
+    else if (f->type != FS_FILE)
+        err = FS_EISDIR;
+    if (err) {
+        kprintf("%s: %s\n", name, fs_strerror(err));
+        return;
+    }
+    size_t len;
+    console_capture_begin();
+    dispatch(line);
+    char *out = console_capture_end(&len);
+    err = append ? fs_append(f, out, len) : fs_write(f, out, len);
+    kfree(out);
+    if (err)
+        kprintf("%s: %s\n", name, fs_strerror(err));
 }
 
 /* Tab completion source for the first word: the command names. */
 static const char *command_names(unsigned i, void *ctx)
 {
     (void)ctx;
-    return i < NCOMMANDS ? commands[i].name : NULL;
+    for (unsigned g = 0; g < NGROUPS; g++) {
+        if (i < groups[g]->count)
+            return groups[g]->cmds[i].name;
+        i -= groups[g]->count;
+    }
+    return NULL;
 }
 
 /* "!!" = the previous command, "!12" = command number 12 (see `history`).
@@ -387,14 +471,18 @@ static int expand_history(char *line, size_t size)
 
 void monitor_run(const struct multiboot_info *mbi)
 {
-    char line[HIST_LEN];
-    const struct rl_config rl = { &history, command_names, NULL, NULL };
+    char line[HIST_LEN], prompt[96], where[48];
+    const struct rl_config rl = { &history, command_names, shell_file_names, NULL,
+                                  shell_complete_dir };
 
     boot_info = mbi;
     console_log_boot_done();
+    shell_fs_init();
     splash_welcome();
     for (;;) {
-        if (kreadline_ex(PROMPT, line, sizeof line, &rl) < 0)
+        shell_prompt_path(where, sizeof where);
+        ksnprintf(prompt, sizeof prompt, PROMPT_FMT, where);
+        if (kreadline_ex(prompt, line, sizeof line, &rl) < 0)
             continue;
         if (expand_history(line, sizeof line) < 0)
             continue;
