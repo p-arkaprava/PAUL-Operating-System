@@ -281,6 +281,16 @@ Week 1 complete. CPU halting.
 
 > **Makefile gotchas (hit on day 1):** recipe lines must start with a real **TAB**, otherwise you get `*** missing separator`. Lines must end in LF: `cat -A Makefile` shows `^I` for a tab and `^M` for a stray CR, and `sed -i 's/\r$//' Makefile` strips the CRs. Text copied from a PDF loses tabs and can split long lines, so check both.
 
+**Run it without building (Docker)**
+
+Every release is also published as a container on GitHub Packages: QEMU booting that release's ISO.
+
+```bash
+docker run -it --rm -p 5900:5900 ghcr.io/p-arkaprava/paulos      # or :0.0.6
+```
+
+The shell appears in your terminal; the screen (type `gui` for the desktop) is on VNC at `localhost:5900`. `Ctrl-A` then `X` quits. The image is built by `.github/workflows/container.yml` from `docker/` whenever a release is published.
+
 ---
 
 ## 5. Resources
