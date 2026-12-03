@@ -329,7 +329,7 @@ static const struct command_group local_groups[] = {
 
 static const struct command_group *const groups[] = {
     &local_groups[0], &local_groups[1], &local_groups[2], &fs_commands,
-    &tool_commands,
+    &tool_commands, &gfx_commands,
 };
 #define NGROUPS (sizeof groups / sizeof groups[0])
 

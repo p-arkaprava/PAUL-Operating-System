@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include "console.h"
 #include "cpu.h"
+#include "display.h"
 #include "io.h"
 #include "panic.h"
 #include "vga.h"
@@ -60,6 +61,7 @@ void panic_at(const char *file, int line, const char *fmt, ...)
     if (in_panic)                /* panic inside panic: don't loop        */
         halt_forever();
     in_panic = 1;
+    display_text();              /* in graphics mode? the report must show */
 
     vga_set_color(VGA_COLOR_WHITE, VGA_COLOR_RED);
     kputs("\n *** KERNEL PANIC *** ");

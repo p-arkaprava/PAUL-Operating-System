@@ -2,6 +2,6 @@
 #ifndef PAULOS_VERSION_H
 #define PAULOS_VERSION_H
 
-#define PAULOS_VERSION "0.0.5-week5"
+#define PAULOS_VERSION "0.0.6-week6"
 
 #endif

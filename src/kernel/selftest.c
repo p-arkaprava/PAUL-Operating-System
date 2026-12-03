@@ -8,6 +8,7 @@
 #include "console.h"
 #include "cmdline.h"
 #include "cpu.h"
+#include "display.h"
 #include "format.h"
 #include "fault.h"
 #include "gdt.h"
@@ -499,6 +500,33 @@ static void test_options(void)
     CHECK(vga_read_cell(5, 5) == before);
 }
 
+/* Day 34: into graphics mode and back, nothing lost. */
+static void test_graphics(void)
+{
+    CHECK(display_available());
+    if (!display_available())
+        return;
+    const uint8_t *f = display_font();
+    CHECK(f['A' * FONT_H + 5] != 0 && f[' ' * FONT_H + 5] == 0);  /* 'A' has ink */
+
+    vga_put_at(70, 20, 'Z', 0x1E);
+    struct framebuffer fb;
+    CHECK(display_graphics(640, 480, &fb) == 0 && display_is_graphics());
+    CHECK(fb.width == 640 && fb.height == 480 && fb.pitch >= 640);
+    fb.pixels[0] = 0x00123456;
+    fb.pixels[479 * fb.pitch + 639] = 0x00ABCDEF;
+    CHECK(fb.pixels[0] == 0x00123456 && fb.pixels[479 * fb.pitch + 639] == 0x00ABCDEF);
+    uint32_t phys;
+    CHECK(vmm_translate((uint32_t)(uintptr_t)fb.pixels, &phys) == 0 && phys == fb.phys);
+    vga_put_at(71, 20, 'Y', 0x1E);                /* text output: to the shadow */
+    display_text();
+    CHECK(!display_is_graphics());
+    CHECK(vga_read_cell(70, 20) == (uint16_t)('Z' | 0x1E << 8));
+    CHECK(vga_read_cell(71, 20) == (uint16_t)('Y' | 0x1E << 8));
+    CHECK(display_font_intact());                 /* letters still have shapes */
+    CHECK(ac_read(6) == 6 && !(ac_read(0x10) & 0x08));   /* our palette setup too */
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -529,6 +557,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_files();
     test_devices();
     test_options();
+    test_graphics();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

@@ -69,6 +69,11 @@ void     vga_save_screen(uint16_t *buf);
 void     vga_restore_screen(const uint16_t *buf);
 void     vga_cursor_visible(int on);
 
+/* Day 34: send all text output to `shadow` (80x25 cells) instead of the
+ * screen, e.g. while the display is in graphics mode. NULL = back to the
+ * real screen (the shadow's contents are copied onto it). */
+void     vga_redirect(uint16_t *shadow);
+
 /* Week 5 (Day 29): the colour palette. Each of the 16 text colours is an
  * index into the VGA DAC, which holds the real RGB value (6 bits each).
  * r, g, b are 0-255 here and get scaled down to 0-63. */

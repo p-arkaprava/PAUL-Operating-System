@@ -15,6 +15,7 @@
 #include "cmdline.h"
 #include "cpu.h"
 #include "demos.h"
+#include "display.h"
 #include "gdt.h"
 #include "heap.h"
 #include "idt.h"
@@ -122,6 +123,13 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     /* 9. Kernel heap: small objects of any size. */
     kheap_init();
 
+    /* 10. Graphics card (Week 6): found on the PCI bus, font saved. */
+    if (display_init() == 0)
+        klog(LOG_OK, "graphics: Bochs/QEMU VGA (BGA %#x), framebuffer ready",
+             (unsigned)display_bga_version());
+    else
+        klog(LOG_WARN, "graphics: no BGA-compatible card, text mode only");
+
     struct rtc_time now;
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
@@ -136,7 +144,7 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
              (unsigned)(tsc_hz / 1000000));
     }
 
-    /* 10. Optional modes chosen on the kernel command line. */
+    /* 11. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
         gdt_dump();

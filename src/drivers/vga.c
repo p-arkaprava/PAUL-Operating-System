@@ -32,10 +32,16 @@
 
 #ifdef PAULOS_HOST_TEST
 extern uint16_t host_vga_buffer[VGA_WIDTH * VGA_HEIGHT];
-#define VGA_MEMORY ((volatile uint16_t *)host_vga_buffer)
+#define VGA_HARDWARE ((volatile uint16_t *)host_vga_buffer)
 #else
-#define VGA_MEMORY ((volatile uint16_t *)0xB8000)
+#define VGA_HARDWARE ((volatile uint16_t *)0xB8000)
 #endif
+
+/* Week 6 (Day 34): all text goes through this pointer. Normally it is
+ * the real screen; in graphics mode it points at a SHADOW copy, so the
+ * shell keeps "printing" invisibly and the screen comes back intact. */
+static volatile uint16_t *vga_mem = VGA_HARDWARE;
+#define VGA_MEMORY vga_mem
 
 /* The CRT controller is programmed through an INDEX/DATA port pair:
  * write a register number to 0x3D4, then read/write its value at 0x3D5. */
@@ -82,6 +88,8 @@ static void cursor_enable(uint8_t start_line, uint8_t end_line)
 
 static void cursor_update(void)
 {
+    if (vga_mem != VGA_HARDWARE)     /* graphics mode: no text cursor */
+        return;
     /* The CRTC wants a linear cell index, not (x, y). */
     uint16_t pos = (uint16_t)(cur_row * VGA_WIDTH + cur_col);
     outb(CRTC_INDEX, CRTC_CURSOR_LOW);
@@ -451,6 +459,21 @@ void vga_restore_screen(const uint16_t *buf)
     for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
         VGA_MEMORY[i] = buf[i];
     cursor_update();
+}
+
+/* ---- graphics mode (Day 34) -------------------------------------------- */
+void vga_redirect(uint16_t *shadow)
+{
+    if (shadow && vga_mem == VGA_HARDWARE) {
+        for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+            shadow[i] = VGA_HARDWARE[i];
+        vga_mem = shadow;
+    } else if (!shadow && vga_mem != VGA_HARDWARE) {
+        for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+            VGA_HARDWARE[i] = vga_mem[i];
+        vga_mem = VGA_HARDWARE;
+        cursor_update();
+    }
 }
 
 /* Bit 5 of the cursor-start register hides the cursor. */
