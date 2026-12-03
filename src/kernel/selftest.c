@@ -25,7 +25,9 @@
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "pci.h"
 #include "ramfs.h"
+#include "random.h"
 #include "theme.h"
 #include "vga.h"
 #include "vmm.h"
@@ -461,6 +463,23 @@ static void test_files(void)
     kfree(out);
 }
 
+/* Day 32: QEMU's PC has a 440FX host bridge and the Bochs/QEMU VGA. */
+static void test_devices(void)
+{
+    struct pci_device d;
+    CHECK(pci_find(0x8086, 0x1237, &d) == 0 && d.bus == 0 && d.dev == 0);
+    CHECK(d.class_code == 0x06 && d.subclass == 0x00);      /* host bridge */
+    CHECK(pci_find(0x1234, 0x1111, &d) == 0);
+    CHECK(d.class_code == 0x03 && (d.bar[0] & ~15u) != 0);  /* VGA + framebuffer */
+    CHECK(pci_find(0xDEAD, 0xBEEF, &d) == -1);
+    struct pci_device all[32];
+    CHECK(pci_scan(all, 32) >= 2);
+
+    uint32_t a = krandom(), b = krandom();
+    CHECK(a != b);
+    CHECK(cpu_has_tsc() ? cpu_mhz() > 0 : 1);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -489,6 +508,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_cpu_state();
     test_display();
     test_files();
+    test_devices();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

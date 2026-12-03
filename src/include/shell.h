@@ -24,6 +24,7 @@ struct command_group {
 
 /* Groups defined outside monitor.c */
 extern const struct command_group fs_commands;       /* fscmds.c (Day 31) */
+extern const struct command_group tool_commands;     /* tools.c  (Day 32) */
 
 /* fscmds.c: the shell's current directory, and the starting files. */
 void            shell_fs_init(void);

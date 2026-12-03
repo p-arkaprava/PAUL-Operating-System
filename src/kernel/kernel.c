@@ -128,6 +128,14 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
          now.year, now.month, now.day, now.hour, now.minute, now.second);
     statusbar_start_clock();
 
+    /* How fast is the CPU? Count TSC cycles during 100 ms of PIT ticks. */
+    if (cpu_has_tsc()) {
+        uint64_t tsc_hz = timer_measure_tsc_hz(100);
+        cpu_set_mhz((unsigned)(tsc_hz / 1000000));
+        klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
+             (unsigned)(tsc_hz / 1000000));
+    }
+
     /* 10. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
     if (cmdline_has(cmdline, "gdt"))
@@ -147,12 +155,6 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         klog(LOG_INFO, "showkeys: every scancode byte is printed in hex");
     }
     demos_run(cmdline);
-
-    if (cpu_has_tsc()) {
-        uint64_t tsc_hz = timer_measure_tsc_hz(100);
-        klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
-             (unsigned)(tsc_hz / 1000000));
-    }
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
     klog(LOG_OK, "boot complete: %u bytes of kernel log ('dmesg' shows them again)",
