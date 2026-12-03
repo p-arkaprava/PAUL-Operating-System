@@ -143,11 +143,17 @@ static void wall_slate(struct canvas *c)
     gfx_fill_alpha(c, 0, 0, c->w, c->h, RGB(40, 46, 60), 150);
 }
 
-static void render_wallpaper(void)
+void desktop_draw_wallpaper(struct canvas *c, int i)
 {
     static void (*const draw[])(struct canvas *) = {
         wall_aurora, wall_sunset, wall_ocean, wall_synthwave, wall_slate };
-    draw[wallpaper](&wall);
+    if (i >= 0 && i < NWALL)
+        draw[i](c);
+}
+
+static void render_wallpaper(void)
+{
+    desktop_draw_wallpaper(&wall, wallpaper);
 }
 
 int         desktop_wallpaper(void)       { return wallpaper; }

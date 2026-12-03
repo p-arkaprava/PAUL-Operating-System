@@ -23,6 +23,7 @@ int         desktop_wallpaper(void);
 int         desktop_wallpaper_count(void);
 const char *desktop_wallpaper_name(int i);
 void        desktop_set_wallpaper(int i);
+void        desktop_draw_wallpaper(struct canvas *c, int i);  /* any size: thumbnails */
 
 /* What to do after leaving the desktop. */
 enum desktop_exit { EXIT_TO_SHELL, EXIT_REBOOT, EXIT_SHUTDOWN };

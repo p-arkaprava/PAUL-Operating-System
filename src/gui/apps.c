@@ -12,7 +12,11 @@ const struct app app_list[] = {
     { "files",    "Files",          "Browse the RAM disk",       ICON_FOLDER,   files_open,    1 },
     { "notepad",  "Notepad",        "Write and save text",       ICON_NOTEPAD,  notepad_new,   1 },
     { "sysmon",   "System Monitor", "CPU, memory, interrupts",   ICON_MONITOR,  sysmon_open,   0 },
+    { "paint",    "Paint",          "Draw with the mouse",       ICON_PAINT,    paint_open,    0 },
+    { "calc",     "Calculator",     "Sums, with brackets",       ICON_CALC,     calculator_open, 0 },
+    { "snake",    "Snake",          "The classic game",          ICON_SNAKE,    snake_open,    0 },
     { "clock",    "Clock",          "Analog and digital time",   ICON_CLOCK,    clock_open, 0 },
+    { "settings", "Settings",       "Wallpaper, colours, theme", ICON_SETTINGS, settings_open, 0 },
     { "about",    "About",          "This computer, Paul OS",    ICON_ABOUT,    about_open, 0 },
 };
 const int app_count = sizeof app_list / sizeof app_list[0];
