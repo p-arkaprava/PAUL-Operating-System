@@ -196,6 +196,10 @@ $(BUILD)/host/test_calc: tests/host/test_calc.c $(SRC)/lib/calc.c $(SRC)/lib/dat
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_gfx: tests/host/test_gfx.c $(SRC)/gui/gfx.c $(SRC)/include/gfx.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------

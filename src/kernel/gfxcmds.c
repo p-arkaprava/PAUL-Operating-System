@@ -3,6 +3,11 @@
 #include "console.h"
 #include "display.h"
 #include "format.h"
+#include "gfx.h"
+#include "irqflags.h"
+#include "random.h"
+#include "screen.h"
+#include "timer.h"
 #include "input.h"
 #include "readline.h"
 #include "shell.h"
@@ -74,8 +79,93 @@ static void cmd_gfxtest(const char *args)
     kprintf("back in text mode; the screen was kept in a shadow buffer.\n");
 }
 
+/* Day 35: the drawing library, double buffered, animated. */
+struct ball { int x, y, dx, dy, r; uint32_t color; };
+
+static void cmd_gfxdemo(const char *args)
+{
+    (void)args;
+    if (!display_available() || screen_open(1024, 768) != 0) {
+        kprintf("gfxdemo: graphics not available\n");
+        return;
+    }
+    struct canvas *c = screen_back();
+    static const uint32_t palette[] = { 0xFF6B6B, 0xFFD866, 0x7EE08A, 0x5FD7E8,
+                                        0x6C9EF8, 0xD58CFF, 0xFF9F43, 0xFFFFFF };
+    struct ball balls[14];
+    for (int i = 0; i < 14; i++) {
+        balls[i].r = 18 + (int)(krandom() % 40);
+        balls[i].x = 100 + (int)(krandom() % 800);
+        balls[i].y = 100 + (int)(krandom() % 500);
+        balls[i].dx = (int)(krandom() % 9) - 4;
+        balls[i].dy = (int)(krandom() % 9) - 4;
+        if (!balls[i].dx) balls[i].dx = 3;
+        if (!balls[i].dy) balls[i].dy = -2;
+        balls[i].color = palette[i % 8];
+    }
+    uint64_t t0 = timer_uptime_ms();
+    unsigned frames = 0, fps = 0;
+    char line[64];
+
+    while (input_trygetc() < 0) {
+        /* 1. background: a gradient, and a grid */
+        gfx_gradient(c, 0, 0, c->w, c->h, RGB(12, 16, 40), RGB(60, 24, 90));
+        for (int x = 0; x < c->w; x += 64)
+            gfx_fill_alpha(c, x, 0, 1, c->h, 0xFFFFFF, 18);
+        for (int y = 0; y < c->h; y += 64)
+            gfx_fill_alpha(c, 0, y, c->w, 1, 0xFFFFFF, 18);
+
+        /* 2. balls: move, bounce, draw translucent with a highlight */
+        for (int i = 0; i < 14; i++) {
+            struct ball *b = &balls[i];
+            b->x += b->dx;
+            b->y += b->dy;
+            if (b->x - b->r < 0 || b->x + b->r >= c->w) b->dx = -b->dx;
+            if (b->y - b->r < 0 || b->y + b->r >= c->h) b->dy = -b->dy;
+            gfx_fill_circle(c, b->x + 6, b->y + 8, b->r, gfx_blend(gfx_get(c, b->x, b->y), 0, 90));
+            gfx_fill_circle(c, b->x, b->y, b->r, b->color);
+            gfx_fill_circle(c, b->x - b->r / 3, b->y - b->r / 3, b->r / 3,
+                            gfx_blend(b->color, 0xFFFFFF, 140));
+        }
+
+        /* 3. a "window": shadow, rounded body, title bar, text */
+        gfx_shadow(c, 312, 230, 400, 220, 12);
+        gfx_round_rect(c, 312, 230, 400, 220, 10, RGB(245, 246, 250));
+        gfx_set_clip(c, 312, 230, 400, 36);
+        gfx_round_rect(c, 312, 230, 400, 60, 10, RGB(43, 76, 158));
+        gfx_reset_clip(c);
+        gfx_fill_circle(c, 690, 248, 7, 0xFF5F57);
+        gfx_fill_circle(c, 668, 248, 7, 0xFEBC2E);
+        gfx_fill_circle(c, 646, 248, 7, 0x28C840);
+        gfx_text_bold(c, 330, 240, "Double buffering", 0xFFFFFF);
+        gfx_text(c, 332, 284, "Everything is drawn into a back buffer", RGB(40, 44, 60));
+        gfx_text(c, 332, 304, "in RAM, then copied to the screen in", RGB(40, 44, 60));
+        gfx_text(c, 332, 324, "one go: no flicker.", RGB(40, 44, 60));
+        ksnprintf(line, sizeof line, "%u frames per second", fps);
+        gfx_round_rect(c, 332, 360, 220, 30, 15, RGB(126, 224, 138));
+        gfx_text_bold(c, 350, 367, line, RGB(20, 60, 30));
+        gfx_text(c, 332, 408, "Press any key to return.", RGB(110, 116, 140));
+        gfx_line(c, 560, 375, 690, 375, RGB(200, 204, 214));
+        gfx_circle(c, 690, 375, 12, RGB(43, 76, 158));
+
+        /* 4. show it */
+        screen_present();
+        frames++;
+        uint64_t now = timer_uptime_ms();
+        if (now - t0 >= 1000) {
+            fps = (unsigned)(frames * 1000 / (now - t0));
+            frames = 0;
+            t0 = now;
+        }
+        sti_hlt();                       /* at most one frame per timer tick */
+    }
+    screen_close();
+    kprintf("gfxdemo: last measured %u frames per second\n", fps);
+}
+
 static const struct command cmds[] = {
     { "gfxtest", "switch to 1024x768 graphics and back",  cmd_gfxtest },
+    { "gfxdemo", "animated double-buffered drawing demo", cmd_gfxdemo },
 };
 
 const struct command_group gfx_commands = {
