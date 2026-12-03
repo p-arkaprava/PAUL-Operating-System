@@ -74,5 +74,9 @@ static inline uint64_t rdtsc(void)
 int  cpuid_supported(void);
 int  cpu_has_tsc(void);
 void cpu_print_info(void);
+void cpu_vendor(char vendor[13]);     /* "GenuineIntel", "AuthenticAMD"   */
+void cpu_brand(char brand[49]);       /* "QEMU Virtual CPU version 2.5+"  */
+void     cpu_set_mhz(unsigned mhz);   /* measured at boot (TSC vs PIT)    */
+unsigned cpu_mhz(void);
 
 #endif

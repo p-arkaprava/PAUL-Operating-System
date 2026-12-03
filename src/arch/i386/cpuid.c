@@ -24,6 +24,11 @@ int cpuid_supported(void)
     return (changed & 0x00200000) != 0;
 }
 
+static unsigned measured_mhz;
+
+void     cpu_set_mhz(unsigned mhz) { measured_mhz = mhz; }
+unsigned cpu_mhz(void)             { return measured_mhz; }
+
 int cpu_has_tsc(void)
 {
     uint32_t a, b, c, d;
@@ -31,6 +36,43 @@ int cpu_has_tsc(void)
         return 0;
     cpuid(1, &a, &b, &c, &d);
     return (d >> 4) & 1;                 /* leaf 1, EDX bit 4 = TSC */
+}
+
+/* Leaf 0: highest standard leaf in EAX, vendor string in EBX,EDX,ECX
+ * (yes, in that odd order). */
+void cpu_vendor(char vendor[13])
+{
+    uint32_t a, b, c, d;
+    strncpy(vendor, "unknown", 13);
+    if (!cpuid_supported())
+        return;
+    cpuid(0, &a, &b, &c, &d);
+    memcpy(vendor + 0, &b, 4);
+    memcpy(vendor + 4, &d, 4);
+    memcpy(vendor + 8, &c, 4);
+    vendor[12] = '\0';
+}
+
+/* Extended leaves 0x80000002..4: the 48-byte brand string, leading
+ * spaces removed (Intel pads it on the left). */
+void cpu_brand(char brand[49])
+{
+    uint32_t a, b, c, d;
+    strncpy(brand, "(unknown)", 49);
+    if (!cpuid_supported())
+        return;
+    cpuid(0x80000000, &a, &b, &c, &d);
+    if (a < 0x80000004)
+        return;
+    uint32_t *w = (uint32_t *)brand;
+    for (uint32_t leaf = 0; leaf < 3; leaf++)
+        cpuid(0x80000002 + leaf, &w[leaf * 4 + 0], &w[leaf * 4 + 1],
+              &w[leaf * 4 + 2], &w[leaf * 4 + 3]);
+    brand[48] = '\0';
+    size_t skip = 0;
+    while (brand[skip] == ' ')
+        skip++;
+    memmove(brand, brand + skip, 49 - skip);
 }
 
 void cpu_print_info(void)
@@ -42,26 +84,11 @@ void cpu_print_info(void)
 
     uint32_t a, b, c, d;
 
-    /* Leaf 0: highest standard leaf in EAX, vendor string in EBX,EDX,ECX
-     * (yes, in that odd order). */
-    char vendor[13];
+    char vendor[13], brand[49];
+    cpu_vendor(vendor);
+    cpu_brand(brand);
     cpuid(0, &a, &b, &c, &d);
     uint32_t max_leaf = a;
-    memcpy(vendor + 0, &b, 4);
-    memcpy(vendor + 4, &d, 4);
-    memcpy(vendor + 8, &c, 4);
-    vendor[12] = '\0';
-
-    /* Extended leaves 0x80000002..4: the 48-byte brand string. */
-    char brand[49] = "(unknown)";
-    cpuid(0x80000000, &a, &b, &c, &d);
-    if (a >= 0x80000004) {
-        uint32_t *w = (uint32_t *)brand;
-        for (uint32_t leaf = 0; leaf < 3; leaf++)
-            cpuid(0x80000002 + leaf, &w[leaf * 4 + 0], &w[leaf * 4 + 1],
-                  &w[leaf * 4 + 2], &w[leaf * 4 + 3]);
-        brand[48] = '\0';
-    }
 
     klog(LOG_INFO, "CPU: %s, \"%s\" (max leaf %u)", vendor, brand, (unsigned)max_leaf);
 

@@ -290,6 +290,13 @@ Week 1 complete. CPU halting.
 
 ## 6. Changelog
 
+### 3 Dec 2026: Week 5 — The shell grows up (Days 29–33, tag `v0.0.5`)
+- **Colour:** the VGA driver understands ANSI escape codes (the same `\033[92m` bytes a Linux terminal uses), 16 background colours, box drawing. **Themes** reprogram the VGA DAC palette (`theme dracula`, `theme amber`, `colors`), also from the boot line (`theme=paper`). Splash logo, status bar with a wall clock, colours and box characters mirrored to the serial terminal (ANSI + UTF-8). `dmesg` replays the kernel log.
+- **Line editor:** cursor keys, Home/End, Delete, Ctrl-A/E/K/U/W, 32-line history (Up/Down, `history`, `!!`, `!n`), Tab completion of commands and paths, PgUp/PgDn scrollback (200 lines).
+- **RAM filesystem:** directories, paths with `.`/`..`, `ls cd pwd mkdir touch cat write append rm cp mv stat tree df grep wc head`, output redirection `cmd > file` / `>> file`, and a full-screen editor `edit` (line numbers, auto-indent, ^S save, ^Q quit).
+- **Tools:** `calc` (recursive-descent expression parser), `date`, `cal`, `uname`, `sysinfo`, `lspci` (PCI configuration space), `beep`/`play` on the PC speaker (`make run-sound`), `random`, `fact`.
+- `make check`: 468 host checks + 145 in-kernel checks pass.
+
 ### 2 Dec 2026: Week 4 — Memory management (Days 22–28, tag `v0.0.4`)
 - **Physical memory:** bitmap frame allocator built from the Multiboot map, reserved regions, first fit with search hints, contiguous allocation, double-free detection, RAM map picture.
 - **Paging:** on, with the first 16 MiB identity-mapped, a recursive page-directory slot, CR0.PG+WP, read-only kernel code, a NULL guard page, and page-fault reports with hints.

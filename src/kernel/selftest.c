@@ -6,6 +6,7 @@
  * status code, so a script can tell pass from fail without a human. */
 #include <stdint.h>
 #include "console.h"
+#include "cmdline.h"
 #include "cpu.h"
 #include "format.h"
 #include "fault.h"
@@ -25,6 +26,11 @@
 #include "selftest.h"
 #include "string.h"
 #include "timer.h"
+#include "pci.h"
+#include "ramfs.h"
+#include "random.h"
+#include "theme.h"
+#include "vga.h"
 #include "vmm.h"
 
 extern char kernel_start[], kernel_end[];
@@ -402,6 +408,97 @@ static void test_cpu_state(void)
           esp <= (uint32_t)(uintptr_t)stack_top);
 }
 
+/* Day 29: the palette really is in the hardware. */
+static uint8_t ac_read(uint8_t index)
+{
+    (void)inb(0x3DA);                            /* flip-flop -> "index" */
+    outb(0x3C0, index | 0x20);                   /* keep the video on    */
+    uint8_t v = inb(0x3C1);
+    (void)inb(0x3DA);
+    return v;
+}
+
+static void test_display(void)
+{
+    uint8_t r, g, b;
+    CHECK(ac_read(6) == 6 && ac_read(15) == 15); /* identity: colour i = DAC i */
+    CHECK(!(ac_read(0x10) & 0x08));              /* blink off: 16 backgrounds  */
+
+    const struct theme *before = theme_current();
+    CHECK(theme_set("classic") == 0);
+    vga_get_rgb(VGA_COLOR_BLUE, &r, &g, &b);
+    CHECK(r == 0 && g == 0 && b == 0xA8);        /* 0xAA keeps its top 6 bits */
+    vga_get_rgb(VGA_COLOR_BROWN, &r, &g, &b);
+    CHECK(r == 0xA8 && g == 0x54 && b == 0);
+    CHECK(theme_set("no-such-theme") == -1);
+    CHECK(theme_current() == theme_find("classic"));
+    CHECK(theme_set(before->name) == 0);
+    CHECK(theme_count() >= 8 && theme_get(theme_count()) == 0);
+
+    CHECK(console_log_bytes() > 100);            /* the boot log was kept */
+}
+
+/* Day 31: the filesystem on the REAL kernel heap, and output capture. */
+static void test_files(void)
+{
+    struct heap_stats st0, st;
+    heap_get_stats(&st0);
+
+    fs_init();
+    struct fs_node *r = fs_root(), *f;
+    CHECK(fs_create(r, "a", FS_DIR, NULL) == FS_OK);
+    CHECK(fs_write_file(r, "a/b.txt", "kernel file") == FS_OK);
+    f = fs_lookup(r, "/a/../a/./b.txt");
+    CHECK(f && f->size == 11 && memcmp(f->data, "kernel file", 11) == 0);
+    CHECK((uintptr_t)f >= KHEAP_START);          /* nodes come from kmalloc */
+    CHECK(fs_remove(r, "a") == FS_ENOTEMPTY);
+    CHECK(fs_remove(r, "a/b.txt") == FS_OK && fs_remove(r, "a") == FS_OK);
+    heap_get_stats(&st);
+    CHECK(st.used_blocks == st0.used_blocks);    /* everything given back */
+
+    size_t len;
+    console_capture_begin();
+    kprintf("\033[92mcaptured %d\033[0m", 42);   /* colours are dropped */
+    char *out = console_capture_end(&len);
+    CHECK(out && len == 11 && memcmp(out, "captured 42", 11) == 0);
+    kfree(out);
+}
+
+/* Day 32: QEMU's PC has a 440FX host bridge and the Bochs/QEMU VGA. */
+static void test_devices(void)
+{
+    struct pci_device d;
+    CHECK(pci_find(0x8086, 0x1237, &d) == 0 && d.bus == 0 && d.dev == 0);
+    CHECK(d.class_code == 0x06 && d.subclass == 0x00);      /* host bridge */
+    CHECK(pci_find(0x1234, 0x1111, &d) == 0);
+    CHECK(d.class_code == 0x03 && (d.bar[0] & ~15u) != 0);  /* VGA + framebuffer */
+    CHECK(pci_find(0xDEAD, 0xBEEF, &d) == -1);
+    struct pci_device all[32];
+    CHECK(pci_scan(all, 32) >= 2);
+
+    uint32_t a = krandom(), b = krandom();
+    CHECK(a != b);
+    CHECK(cpu_has_tsc() ? cpu_mhz() > 0 : 1);
+}
+
+/* Day 33: boot options and screen save/restore. */
+static void test_options(void)
+{
+    char v[16];
+    CHECK(cmdline_value("test theme=paper x=1", "theme", v, sizeof v) && strcmp(v, "paper") == 0);
+    CHECK(cmdline_value("x=1", "x", v, sizeof v) && strcmp(v, "1") == 0);
+    CHECK(!cmdline_value("themes=a theme", "theme", v, sizeof v));   /* whole key only */
+    CHECK(cmdline_value("k=0123456789abcdefXYZ", "k", v, 8) && strlen(v) == 7);
+
+    static uint16_t screen[VGA_WIDTH * VGA_HEIGHT];
+    vga_save_screen(screen);
+    uint16_t before = vga_read_cell(5, 5);
+    vga_put_at(5, 5, '#', 0x4F);
+    CHECK(vga_read_cell(5, 5) == (uint16_t)('#' | 0x4F << 8));
+    vga_restore_screen(screen);
+    CHECK(vga_read_cell(5, 5) == before);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -428,6 +525,10 @@ int selftest_run(const struct multiboot_info *mbi)
     test_vmm();
     test_heap();
     test_cpu_state();
+    test_display();
+    test_files();
+    test_devices();
+    test_options();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);

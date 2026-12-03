@@ -131,6 +131,88 @@ int main(void)
     vga_put_at(80, 0, 'X', 0x07);                /* out of range: ignored */
     CHECK(vga_attr(VGA_COLOR_WHITE, VGA_COLOR_BLUE) == 0x1F);
 
+    /* ---- Day 29: ANSI escape sequences ---------------------------- */
+    vga_set_color(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
+    vga_write("\033[2J");                       /* clear: cursor home   */
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1 && col == 0);                 /* (row 0 is the status line) */
+    vga_write("\033[92mG\033[0mn");             /* bright green, reset  */
+    CHECK(vga_read_cell(0, 1) == (uint16_t)('G' | 0x0A << 8));
+    CHECK(vga_read_cell(1, 1) == (uint16_t)('n' | 0x07 << 8));
+    vga_write("\033[31;44mR");                   /* two params: red on blue */
+    CHECK(vga_read_cell(2, 1) == (uint16_t)('R' | 0x14 << 8));
+    vga_write("\033[0;1;33mY\033[0m");          /* bold = the bright half */
+    CHECK(vga_read_cell(3, 1) >> 8 == 0x0E);
+    vga_write("\033[103mB\033[0m");             /* bright background    */
+    CHECK(vga_read_cell(4, 1) >> 8 == 0xE7);
+    vga_write("\033[7mV\033[0m");               /* reverse video        */
+    CHECK(vga_read_cell(5, 1) >> 8 == 0x70);
+    vga_get_cursor(&col, &row);
+    CHECK(col == 6 && hw_cursor() == 1 * VGA_WIDTH + 6);   /* escapes take no room */
+
+    vga_write("\033[4D");                        /* 4 left               */
+    vga_get_cursor(&col, &row);
+    CHECK(col == 2 && row == 1);
+    vga_write("\033[K");                         /* erase to end of line */
+    CHECK(ch(1, 1) == 'n' && ch(2, 1) == ' ' && ch(5, 1) == ' ');
+    vga_write("\033[C");                         /* default count is 1   */
+    vga_get_cursor(&col, &row);
+    CHECK(col == 3);
+    vga_write("\033[3D\033[D");                  /* never moves into the */
+    vga_get_cursor(&col, &row);                  /* status line: stops at */
+    CHECK(row == 1 && col == 0);                 /* row 1, column 0       */
+    vga_write("\033[5;10H");                     /* row 5, column 10 (1-based) */
+    vga_get_cursor(&col, &row);
+    CHECK(row == 4 && col == 9);
+    vga_write("\033[1;1H");                      /* row 1 = the status line: clamped */
+    vga_get_cursor(&col, &row);
+    CHECK(row == 1 && col == 0);
+    vga_write("\033[99zQ\033xW");               /* unknown sequences are dropped */
+    CHECK(ch(0, 1) == 'Q' && ch(1, 1) == 'W');
+
+    /* ---- Day 29: boxes and fills ------------------------------------ */
+    vga_fill(10, 10, 4, 2, '#', 0x1F);
+    CHECK(vga_read_cell(10, 10) == (uint16_t)('#' | 0x1F << 8));
+    CHECK(ch(13, 11) == '#' && ch(14, 11) != '#' && ch(10, 12) != '#');
+    vga_box(20, 5, 10, 4, 0x0B, 0);              /* single lines */
+    CHECK((uint8_t)ch(20, 5) == 0xDA && (uint8_t)ch(29, 5) == 0xBF);
+    CHECK((uint8_t)ch(20, 8) == 0xC0 && (uint8_t)ch(29, 8) == 0xD9);
+    CHECK((uint8_t)ch(25, 5) == 0xC4 && (uint8_t)ch(20, 6) == 0xB3);
+    CHECK(ch(25, 6) != (char)0xC4);              /* inside left alone */
+    vga_box(40, 5, 6, 3, 0x0B, 1);               /* double lines */
+    CHECK((uint8_t)ch(40, 5) == 0xC9 && (uint8_t)ch(45, 7) == 0xBC);
+    vga_fill(78, 24, 10, 10, '*', 0x07);         /* clipped at the edge  */
+    CHECK(ch(79, 24) == '*');
+    CHECK(vga_top_row() == 1);
+
+    /* ---- Day 30: scrollback ------------------------------------------ */
+    vga_clear();
+    unsigned saved_before = vga_scrollback_lines();
+    for (int i = 0; i < 60; i++) {               /* lines "L00".."L59"   */
+        char line[8] = { 'L', (char)('0' + i / 10), (char)('0' + i % 10), '\n', 0 };
+        vga_write(line);
+    }
+    /* rows 1..24 show 24 rows: L37..L59 and the empty last row */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7');
+    CHECK(vga_scrollback_lines() > saved_before);
+    uint16_t live_cell = vga_read_cell(1, 24 - 1);
+    vga_scrollback(10);                          /* look 10 lines back   */
+    CHECK(ch(1, 1) == '2' && ch(2, 1) == '7');   /* now L27 is on top    */
+    CHECK(ch(0, 1) == 'L' && ch(0, 24) == 'L');  /* rows L27..L50        */
+    CHECK(ch(1, 24) == '5' && ch(2, 24) == '0');
+    CHECK(ch(VGA_WIDTH - 2, 1) == '0');          /* " scrollback -10 "   */
+    vga_scrollback(-4);
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '1');   /* L31                  */
+    vga_scrollback(-100);                        /* clamped: live again  */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7' && vga_read_cell(1, 23) == live_cell);
+    vga_scrollback(5);
+    vga_write("Z");                              /* output: back to live */
+    CHECK(ch(1, 1) == '3' && ch(2, 1) == '7' && ch(0, 24) == 'Z');
+    vga_scrollback(100000);                      /* clamped to the ring  */
+    CHECK(ch(0, 24) != 'Z');                     /* we really moved back */
+    vga_scrollback(-100000);
+    CHECK(ch(0, 24) == 'Z');
+
     printf("vga: %d passed, %d failed\n", passed, failed);
     return failed ? 1 : 0;
 }

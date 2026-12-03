@@ -54,7 +54,7 @@ OBJS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.o) \
             $(ASM_SRCS:$(SRC)/%.asm=$(BUILD)/%.asm.o)
 DEPS     := $(C_SRCS:$(SRC)/%.c=$(BUILD)/%.d)
 
-.PHONY: all iso run run-kernel run-nox gdt idt paging panic demo showkeys test host-test check \
+.PHONY: all iso run run-kernel run-sound run-nox gdt idt paging panic demo showkeys test host-test check \
         debug monitor disasm symbols size addr clean help
 
 all: $(KERNEL)
@@ -92,6 +92,11 @@ run: $(ISO)
 
 run-kernel: $(KERNEL)
 	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "$(ARGS)" -serial stdio
+
+# With sound: the PC speaker (beep, play) through PulseAudio (WSLg has it).
+run-sound: $(KERNEL)
+	$(QEMU) $(QEMU_FLAGS) -kernel $(KERNEL) -append "$(ARGS)" -serial stdio \
+		-audiodev pa,id=snd0 -machine pcspk-audiodev=snd0
 
 # No window at all: serial only. Quit with Ctrl-A then X.
 run-nox: $(KERNEL)
@@ -179,6 +184,18 @@ $(BUILD)/host/test_heap: tests/host/test_heap.c $(SRC)/mm/heap.c $(SRC)/include/
 	@mkdir -p $(@D)
 	$(HOSTCC) $(HOST_CFLAGS) -DPAULOS_HOST_TEST -o $@ $(filter %.c,$^)
 
+$(BUILD)/host/test_lineedit: tests/host/test_lineedit.c $(SRC)/lib/lineedit.c $(SRC)/include/lineedit.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_ramfs: tests/host/test_ramfs.c $(SRC)/fs/ramfs.c $(SRC)/include/ramfs.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
+$(BUILD)/host/test_calc: tests/host/test_calc.c $(SRC)/lib/calc.c $(SRC)/lib/datetime.c $(SRC)/include/calc.h $(SRC)/include/datetime.h
+	@mkdir -p $(@D)
+	$(HOSTCC) $(HOST_CFLAGS) -o $@ $(filter %.c,$^)
+
 check: host-test test
 
 # ---- debugging ------------------------------------------------------
@@ -215,6 +232,7 @@ help:
 	@echo "make run        boot the ISO (BIOS -> GRUB -> Paul OS), serial in terminal"
 	@echo "make run-kernel boot the kernel directly (fastest)"
 	@echo "                (add ARGS=\"word ...\" to any run/debug target)"
+	@echo "make run-sound  like run-kernel, with PC-speaker sound (beep, play)"
 	@echo "make run-nox    serial only, no window (quit: Ctrl-A X)"
 	@echo "make gdt        boot and dump the GDT"
 	@echo "make panic      boot and trigger the panic demo"

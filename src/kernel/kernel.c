@@ -1,4 +1,4 @@
-/* src/kernel/kernel.c - Paul OS kernel entry point (Week 4).
+/* src/kernel/kernel.c - Paul OS kernel entry point (Week 5).
  *
  * kernel_main is a short list of "bring up X" steps; each subsystem
  * lives in its own file. Boot order matters:
@@ -30,6 +30,10 @@
 #include "pmm.h"
 #include "rtc.h"
 #include "selftest.h"
+#include "splash.h"
+#include "statusbar.h"
+#include "theme.h"
+#include "version.h"
 #include "serial.h"
 #include "format.h"
 #include "timer.h"
@@ -40,8 +44,6 @@
 #error "Compiled with the host compiler: use the i686-elf cross-compiler"
 #endif
 
-#define PAULOS_VERSION "0.0.4-week4"
-
 static void print_banner(void)
 {
     vga_set_color(VGA_COLOR_LIGHT_CYAN, VGA_COLOR_BLACK);
@@ -49,34 +51,6 @@ static void print_banner(void)
     vga_set_color(VGA_COLOR_DARK_GREY, VGA_COLOR_BLACK);
     kprintf("  (built %s %s)\n", __DATE__, __TIME__);
     vga_set_color(VGA_COLOR_LIGHT_GREY, VGA_COLOR_BLACK);
-}
-
-/* Runs on every timer tick, inside the IRQ0 handler: redraw the
- * status line 10 times a second. It writes cells directly (vga_write_at)
- * so it never disturbs the text cursor of the code it interrupted. */
-static void status_line_tick(uint64_t ticks)
-{
-    uint32_t hz = timer_hz();
-    if (ticks % (hz / 10 ? hz / 10 : 1) != 0)
-        return;
-
-    uint64_t ms = ticks * 1000 / hz;
-    unsigned secs = (unsigned)(ms / 1000);
-    char buf[48];
-    ksnprintf(buf, sizeof buf, " up %02u:%02u:%02u.%u  ticks %-8llu",
-              secs / 3600, secs / 60 % 60, secs % 60,
-              (unsigned)(ms % 1000 / 100), (unsigned long long)ticks);
-    vga_write_at(VGA_WIDTH - 36, 0, buf,
-                 vga_attr(VGA_COLOR_BLACK, VGA_COLOR_LIGHT_GREY));
-}
-
-/* Reserve row 0 before printing anything, so no boot message is lost
- * under the bar. The clock part starts once the timer runs. */
-static void status_line_init(void)
-{
-    vga_reserve_status_line();
-    vga_write_at(1, 0, "Paul OS " PAULOS_VERSION,
-                 vga_attr(VGA_COLOR_BLUE, VGA_COLOR_LIGHT_GREY));
 }
 
 /* A few nested calls so the panic demo shows a multi-frame stack trace. */
@@ -94,7 +68,8 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
 
     /* 1. Output first. */
     console_init();
-    status_line_init();
+    theme_init();                    /* Day 29: our palette, no blinking */
+    statusbar_init();
     print_banner();
     klog(LOG_OK, "VGA text console %dx%d", VGA_WIDTH, VGA_HEIGHT);
     if (console_has_serial())
@@ -127,7 +102,6 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     kbd_init();
     serial_enable_rx_irq();
     sti();
-    timer_set_tick_hook(status_line_tick);
     klog(LOG_OK, "interrupts ON");
 
     /* 6. What did the bootloader and the hardware give us? */
@@ -152,6 +126,15 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
     rtc_read(&now);
     klog(LOG_INFO, "RTC: %04u-%02u-%02u %02u:%02u:%02u (UTC in QEMU)",
          now.year, now.month, now.day, now.hour, now.minute, now.second);
+    statusbar_start_clock();
+
+    /* How fast is the CPU? Count TSC cycles during 100 ms of PIT ticks. */
+    if (cpu_has_tsc()) {
+        uint64_t tsc_hz = timer_measure_tsc_hz(100);
+        cpu_set_mhz((unsigned)(tsc_hz / 1000000));
+        klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
+             (unsigned)(tsc_hz / 1000000));
+    }
 
     /* 10. Optional modes chosen on the kernel command line. */
     const char *cmdline = multiboot_cmdline(mbi);
@@ -171,16 +154,14 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         kbd_set_showkeys(1);
         klog(LOG_INFO, "showkeys: every scancode byte is printed in hex");
     }
+    char theme[16];
+    if (cmdline_value(cmdline, "theme", theme, sizeof theme) && theme_set(theme) != 0)
+        klog(LOG_WARN, "unknown theme '%s' on the command line", theme);
     demos_run(cmdline);
 
-    if (cpu_has_tsc()) {
-        uint64_t tsc_hz = timer_measure_tsc_hz(100);
-        klog(LOG_INFO, "CPU clock (TSC vs PIT, 100 ms): ~%u MHz",
-             (unsigned)(tsc_hz / 1000000));
-    }
-
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);
-    klog(LOG_OK, "Week 4 complete: interrupts, paging and kmalloc. Try 'meminfo'.");
+    klog(LOG_OK, "boot complete: %u bytes of kernel log ('dmesg' shows them again)",
+         (unsigned)console_log_bytes());
 
     /* From here on the kernel only reacts: it sleeps in input_getc()
      * (sti; hlt) and wakes for every interrupt. */
