@@ -19,6 +19,10 @@ struct rl_config {
 /* Print prompt, read a line into buf (always '\0'-terminated).
  * Returns the length, or -1 if the user pressed Ctrl-C. */
 int kreadline(const char *prompt, char *buf, size_t size);
+
+/* Wait for one key: ASCII, or a KEY_* code (>= 0x80) for arrows etc.,
+ * from the PS/2 keyboard or a VT100 escape sequence from serial. */
+int read_key(void);
 int kreadline_ex(const char *prompt, char *buf, size_t size,
                  const struct rl_config *cfg);
 

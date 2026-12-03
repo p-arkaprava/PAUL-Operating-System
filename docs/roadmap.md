@@ -73,6 +73,22 @@ Book = *Operating System Concepts*, 10th ed.
 
 ---
 
+## Detour — Shell, Tools & Desktop (Weeks 5–6, Days 29–40)
+**Goal:** make Paul OS pleasant to use before the hard Phase 4 work: colours, a real line editor, files, tools, then graphics, a mouse and a desktop. Phase 4 now starts after this detour.
+
+- [x] ANSI escapes in the VGA driver, palette themes via the VGA DAC (Day 29)
+- [x] Line editor: cursor keys, history, Tab completion, scrollback (Day 30)
+- [x] RAM filesystem + file commands + `>` / `>>` redirection (Day 31)
+- [x] Tools: `calc`, `date`/`cal`, `sysinfo`, PCI scan (`lspci`), PC speaker (Day 32)
+- [x] Full-screen text editor `edit`, boot options `theme=` (Day 33) → **v0.0.5**
+- [ ] Graphics mode via the Bochs/QEMU VGA (BGA), linear framebuffer (Day 34)
+- [ ] 2D drawing library with double buffering (Day 35)
+- [ ] PS/2 mouse driver + cursor (Day 36)
+- [ ] Window manager, desktop, taskbar (Day 37)
+- [ ] Desktop apps (Days 38–39), integration (Day 40) → **v0.0.6**
+
+---
+
 ## Phase 4 — Processes & Scheduling (Days 31–42)
 **Goal:** several kernel tasks take turns running, switched by the timer.
 

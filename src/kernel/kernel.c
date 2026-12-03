@@ -154,6 +154,9 @@ void kernel_main(uint32_t magic, uint32_t mbi_addr)
         kbd_set_showkeys(1);
         klog(LOG_INFO, "showkeys: every scancode byte is printed in hex");
     }
+    char theme[16];
+    if (cmdline_value(cmdline, "theme", theme, sizeof theme) && theme_set(theme) != 0)
+        klog(LOG_WARN, "unknown theme '%s' on the command line", theme);
     demos_run(cmdline);
 
     kassert(read_cs() == GDT_KERNEL_CODE_SEL);

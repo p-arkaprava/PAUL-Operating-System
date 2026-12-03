@@ -438,6 +438,29 @@ unsigned vga_scrollback_lines(void)
     return sb_count;
 }
 
+/* ---- whole-screen save/restore (Day 33) ------------------------------- */
+void vga_save_screen(uint16_t *buf)
+{
+    vga_scrollback(-(int)sb_view);
+    for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+        buf[i] = VGA_MEMORY[i];
+}
+
+void vga_restore_screen(const uint16_t *buf)
+{
+    for (size_t i = 0; i < VGA_WIDTH * VGA_HEIGHT; i++)
+        VGA_MEMORY[i] = buf[i];
+    cursor_update();
+}
+
+/* Bit 5 of the cursor-start register hides the cursor. */
+void vga_cursor_visible(int on)
+{
+    outb(CRTC_INDEX, CRTC_CURSOR_START);
+    uint8_t v = inb(CRTC_DATA);
+    outb(CRTC_DATA, on ? (v & (uint8_t)~0x20) : (v | 0x20));
+}
+
 /* ---- drawing with characters (Day 29) ------------------------------- */
 void vga_fill(size_t col, size_t row, size_t w, size_t h, char c, uint8_t attr)
 {

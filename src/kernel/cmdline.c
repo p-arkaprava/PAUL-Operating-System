@@ -33,3 +33,24 @@ int cmdline_has(const char *cmdline, const char *word)
     }
     return 0;
 }
+
+int cmdline_value(const char *cmdline, const char *key, char *buf, unsigned size)
+{
+    size_t klen = strlen(key);
+    const char *p = cmdline;
+    while (*p) {
+        while (*p == ' ')
+            p++;
+        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            p += klen + 1;
+            unsigned n = 0;
+            while (*p && *p != ' ' && n + 1 < size)
+                buf[n++] = *p++;
+            buf[n] = '\0';
+            return 1;
+        }
+        while (*p && *p != ' ')
+            p++;
+    }
+    return 0;
+}

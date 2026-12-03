@@ -63,6 +63,12 @@ size_t   vga_top_row(void);                    /* 0, or 1 with a status line  */
 void     vga_scrollback(int lines);
 unsigned vga_scrollback_lines(void);           /* lines saved so far          */
 
+/* Day 33: full-screen programs (the editor) save the screen and give it
+ * back exactly as it was. buf holds VGA_WIDTH * VGA_HEIGHT cells. */
+void     vga_save_screen(uint16_t *buf);
+void     vga_restore_screen(const uint16_t *buf);
+void     vga_cursor_visible(int on);
+
 /* Week 5 (Day 29): the colour palette. Each of the 16 text colours is an
  * index into the VGA DAC, which holds the real RGB value (6 bits each).
  * r, g, b are 0-255 here and get scaled down to 0-63. */

@@ -31,7 +31,7 @@
 #define ESC     0x1B
 
 /* ---- input: bytes -> keys ------------------------------------------------ */
-static int read_key(void)
+int read_key(void)
 {
     int c = input_getc();
     if (c != ESC)

@@ -7,6 +7,7 @@
  * shell, so one global is enough. */
 #include <stdint.h>
 #include "console.h"
+#include "editor.h"
 #include "heap.h"
 #include "ramfs.h"
 #include "shell.h"
@@ -424,6 +425,15 @@ static void cmd_head(const char *args)
     }
 }
 
+static void cmd_edit(const char *args)
+{
+    if (!*args) {
+        kprintf("usage: edit <file>   (^S save, ^Q quit, ^K cut line)\n");
+        return;
+    }
+    edit_file(args);
+}
+
 static const struct command cmds[] = {
     { "ls",     "list a directory: ls [-l] [path]",       cmd_ls     },
     { "cd",     "change directory (no argument: ~)",      cmd_cd     },
@@ -442,6 +452,7 @@ static const struct command cmds[] = {
     { "grep",   "grep <word> <file>: matching lines",     cmd_grep   },
     { "wc",     "count lines, words, bytes",              cmd_wc     },
     { "head",   "head <file> [n]: first n lines",         cmd_head   },
+    { "edit",   "full-screen editor: edit <file>",        cmd_edit   },
 };
 
 const struct command_group fs_commands = {

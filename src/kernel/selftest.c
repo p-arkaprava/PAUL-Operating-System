@@ -6,6 +6,7 @@
  * status code, so a script can tell pass from fail without a human. */
 #include <stdint.h>
 #include "console.h"
+#include "cmdline.h"
 #include "cpu.h"
 #include "format.h"
 #include "fault.h"
@@ -480,6 +481,24 @@ static void test_devices(void)
     CHECK(cpu_has_tsc() ? cpu_mhz() > 0 : 1);
 }
 
+/* Day 33: boot options and screen save/restore. */
+static void test_options(void)
+{
+    char v[16];
+    CHECK(cmdline_value("test theme=paper x=1", "theme", v, sizeof v) && strcmp(v, "paper") == 0);
+    CHECK(cmdline_value("x=1", "x", v, sizeof v) && strcmp(v, "1") == 0);
+    CHECK(!cmdline_value("themes=a theme", "theme", v, sizeof v));   /* whole key only */
+    CHECK(cmdline_value("k=0123456789abcdefXYZ", "k", v, 8) && strlen(v) == 7);
+
+    static uint16_t screen[VGA_WIDTH * VGA_HEIGHT];
+    vga_save_screen(screen);
+    uint16_t before = vga_read_cell(5, 5);
+    vga_put_at(5, 5, '#', 0x4F);
+    CHECK(vga_read_cell(5, 5) == (uint16_t)('#' | 0x4F << 8));
+    vga_restore_screen(screen);
+    CHECK(vga_read_cell(5, 5) == before);
+}
+
 static void test_memory(const struct multiboot_info *mbi)
 {
     CHECK((uintptr_t)kernel_start == 0x100000);
@@ -509,6 +528,7 @@ int selftest_run(const struct multiboot_info *mbi)
     test_display();
     test_files();
     test_devices();
+    test_options();
     test_memory(mbi);
     klog(failed ? LOG_ERROR : LOG_OK, "self-test: %d passed, %d failed",
          passed, failed);
